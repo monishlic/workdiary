@@ -1691,6 +1691,13 @@ h1,h2,h3,.cat-title,.dash-hero h2,.hero-eyebrow,.sb-brand,.id-name,.avpick-hero 
 .tcard.st-pending .tp-due{ background:var(--warning-bg); color:var(--warning-dark); }
 .tp-doneon{ background:var(--success-bg); color:var(--success-dark); }
 .tp-donelate{ background:#fbe8d8; color:#b4530a; }
+.dsub-wrap{ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:2px 0 14px; }
+.dsub-sum{ font-size:.8rem; color:var(--text-muted); }
+.dsub-tabs{ display:inline-flex; background:#eceef3; border-radius:9px; padding:3px; }
+.dsub{ height:30px; padding:0 13px; border:none; background:transparent; border-radius:7px; font-size:12.5px; font-weight:650; color:#5a5f6b; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
+.dsub .dsub-c{ font-size:11px; background:rgba(0,0,0,.06); border-radius:999px; padding:1px 7px; font-weight:700; }
+.dsub.on.ok{ background:#fff; color:#2fa968; box-shadow:0 1px 3px rgba(20,20,40,.1); }
+.dsub.on.bad{ background:#fff; color:#b4530a; box-shadow:0 1px 3px rgba(20,20,40,.1); }
 .tp-pri.pri-high{ background:var(--danger-bg); color:var(--danger-dark); } .tp-pri.pri-medium{ background:var(--warning-bg); color:var(--warning-dark); } .tp-pri.pri-low{ background:var(--success-bg); color:var(--success-dark); }
 .tp-by{ background:rgba(20,21,26,.06); }
 .tp-from{ background:rgba(124,92,255,.12); color:#6b46e0; }
@@ -7719,8 +7726,12 @@ function renderList(){
     h+='<div class="task-list"><div class="empty"><div class="empty-ico">'+(f==='completed'?'📂':'🎉')+'</div><div class="empty-t">Nothing to show</div><div class="empty-s">'+msg+'</div></div></div>';
   } else if(f==='completed'){
     var _ot=list.filter(function(t){return !doneLate(t);}), _lt=list.filter(doneLate);
-    if(_ot.length){ h+='<div class="sec-title" style="color:#2fa968">✓ On time <span style="opacity:.7">('+_ot.length+')</span></div><div class="task-list">'; _ot.forEach(function(t){ h+=taskCard(t,true,true); }); h+='</div>'; }
-    if(_lt.length){ h+='<div class="sec-title" style="color:#b4530a;margin-top:14px">⚠ Done late <span style="opacity:.7">('+_lt.length+')</span></div><div class="task-list">'; _lt.forEach(function(t){ h+=taskCard(t,true,true); }); h+='</div>'; }
+    h+=doneSubBar(_ot.length,_lt.length);
+    var _sel=(doneSub()==='late')?_lt:_ot;
+    h+='<div class="task-list">';
+    if(!_sel.length){ h+='<div class="empty"><div class="empty-ico">'+(doneSub()==='late'?'✅':'📂')+'</div><div class="empty-t">'+(doneSub()==='late'?'Nothing done late':'Nothing on time yet')+'</div><div class="empty-s">'+(doneSub()==='late'?'No completed task slipped past its deadline.':'Tasks finished on time will show here.')+'</div></div>'; }
+    else { _sel.forEach(function(t){ h+=taskCard(t,true,true); }); }
+    h+='</div>';
   } else {
     h+='<div class="task-list">'; list.forEach(function(t){ h+=taskCard(t,t.status==='Completed',true); }); h+='</div>';
   }
@@ -8171,6 +8182,10 @@ function myTaskTRow(t){
     '<td>'+tvStPill(t)+'</td></tr>';
 }
 function setTaskLayout(v){ App._taskLayout=v; try{ localStorage.setItem('edTaskLayout',v); }catch(e){} var vw=App.view; if(vw==='assigned') renderAssignedByMe(); else if(vw==='looped') renderLooped(); else if(vw==='teamtasks') renderTaskTeams(); else renderMyTasks(); }
+/* Completed sub-view: On time vs Done late tabs + a one-line counts header. */
+function doneSub(){ return App._doneSub||'ontime'; }
+function setDoneSub(v){ App._doneSub=v; var vw=App.view; if(vw==='assigned') renderAssignedByMe(); else if(vw==='looped') renderLooped(); else if(vw==='teamtasks') renderTaskTeams(); else if(vw==='list') renderList(); else renderMyTasks(); }
+function doneSubBar(on,lt){ var s=doneSub(); return '<div class="dsub-wrap"><div class="dsub-sum">Completed — <b style="color:#2fa968">'+on+'</b> on time · <b style="color:#b4530a">'+lt+'</b> done late</div><div class="dsub-tabs"><button class="dsub'+(s==='ontime'?' on ok':'')+'" data-action="done-sub" data-v="ontime">✓ On time <span class="dsub-c">'+on+'</span></button><button class="dsub'+(s==='late'?' on bad':'')+'" data-action="done-sub" data-v="late">⚠ Done late <span class="dsub-c">'+lt+'</span></button></div></div>'; }
 function tvLay(){ if(!App._taskLayout){ try{ App._taskLayout=localStorage.getItem('edTaskLayout')||'cards'; }catch(e){ App._taskLayout='cards'; } } return App._taskLayout; }
 function tvToolbar(){ var L=tvLay(); return '<div class="tv-toolbar"><div class="tv-toggle">'+
   '<button class="tv-tg'+(L==='table'?' on':'')+'" data-action="task-layout" data-v="table">\u25a6 Table</button>'+
@@ -8178,8 +8193,9 @@ function tvToolbar(){ var L=tvLay(); return '<div class="tv-toolbar"><div class=
   '<button class="tv-tg'+(L==='classic'?' on':'')+'" data-action="task-layout" data-v="classic">\u2630 Classic</button></div></div>'; }
 function tvTableWrap(inner){ return '<table class="tv-table"><colgroup><col style="width:26%"><col style="width:9%"><col style="width:12%"><col style="width:16%"><col style="width:25%"><col style="width:12%"></colgroup><thead><tr><th>Task</th><th>Priority</th><th>Owner</th><th>Due</th><th>Department</th><th>Status</th></tr></thead><tbody>'+inner+'</tbody></table>'; }
 function tvCardG(t,action,who){ var st=myTaskState(t); var lbl={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed'}[st]; var idAttr=(action==='open-shared')?('data-uid="'+esc(t.uid)+'"'):('data-id="'+esc(t.taskId)+'"'); return '<div class="tvc p-'+esc(t.priority||'medium')+(st==='done'?' done':'')+'" data-action="'+action+'" '+idAttr+'><div class="tvc-top">'+prioTag(t.priority)+'<span class="tvc-ttl">'+esc(t.title||t.clientName||'Task')+'</span>'+tvStPill(t)+'</div><div class="tvc-meta"><span class="tvc-seg">\uD83D\uDC64 '+esc(who)+'</span><span class="tvc-seg">\uD83D\uDCC5 '+esc(t.dueDate?fmtDateTime(t.dueDate):'No due date')+'</span></div><div class="tvc-foot"><span class="tvc-dept">'+esc(t.department)+' \u203a '+esc(t.category)+'</span></div></div>'; }
-function tvTRowG(t,action,who){ var st=myTaskState(t); var lbl={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed'}[st]; var idAttr=(action==='open-shared')?('data-uid="'+esc(t.uid)+'"'):('data-id="'+esc(t.taskId)+'"'); return '<tr data-action="'+action+'" '+idAttr+'><td style="font-weight:650">'+esc(t.title||t.clientName||'Task')+'</td><td>'+prioTag(t.priority)+'</td><td style="color:#5a5f6b">'+esc(who)+'</td><td style="color:#8a8f9c">'+esc(t.dueDate?fmtDateTime(t.dueDate):'\u2014')+'</td><td style="color:#5a5f6b">'+esc(t.department)+' \u203a '+esc(t.category)+'</td><td><span class="tv-st '+st+'">'+lbl+'</span></td></tr>'; }
-function tvStatusBody(list,f,action,whoFn,classicFn){ var L=tvLay(); var gl=TV_LBL; var ord=TV_ORD; var grp=(f==='all'||f==='done');
+function tvTRowG(t,action,who){ var st=myTaskState(t); var lbl={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed'}[st]; var idAttr=(action==='open-shared')?('data-uid="'+esc(t.uid)+'"'):('data-id="'+esc(t.taskId)+'"'); return '<tr data-action="'+action+'" '+idAttr+'><td style="font-weight:650">'+esc(t.title||t.clientName||'Task')+'</td><td>'+prioTag(t.priority)+'</td><td style="color:#5a5f6b">'+esc(who)+'</td><td style="color:#8a8f9c">'+esc(t.dueDate?fmtDateTime(t.dueDate):'\u2014')+'</td><td style="color:#5a5f6b">'+esc(t.department)+' \u203a '+esc(t.category)+'</td><td>'+tvStPill(t)+'</td></tr>'; }
+function tvStatusBody(list,f,action,whoFn,classicFn){ var L=tvLay(); var gl=TV_LBL; var ord=TV_ORD; var grp=(f==='all');
+  if(f==='done'){ var _on=list.filter(function(t){return !doneLate(t);}), _lt=list.filter(doneLate); var _sel=(doneSub()==='late')?_lt:_on; var _bar=doneSubBar(_on.length,_lt.length); if(!_sel.length) return _bar+'<div class="empty" style="padding:18px"><div class="empty-t">'+(doneSub()==='late'?'Nothing done late':'Nothing on time yet')+'</div></div>'; if(L==='table'){ var rr=''; _sel.forEach(function(t){ rr+=tvTRowG(t,action,whoFn(t)); }); return _bar+tvTableWrap(rr); } if(L==='classic'){ var xx='<div class="mt-list">'; _sel.forEach(function(t){ xx+=classicFn(t); }); return _bar+xx+'</div>'; } var cc='<div class="tv-cards">'; _sel.forEach(function(t){ cc+=tvCardG(t,action,whoFn(t)); }); return _bar+cc+'</div>'; }
   if(L==='table'){ var r=''; if(grp){ ord.forEach(function(st){ var g=list.filter(function(t){return taskBucket(t)===st;}); if(!g.length)return; r+='<tr class="tv-grp tv-grp-'+st+'"><td colspan="6">'+gl[st]+' <span style="opacity:.65">('+g.length+')</span></td></tr>'; g.forEach(function(t){ r+=tvTRowG(t,action,whoFn(t)); }); }); } else { list.forEach(function(t){ r+=tvTRowG(t,action,whoFn(t)); }); } return tvTableWrap(r); }
   if(L==='classic'){ var x=''; if(grp){ ord.forEach(function(st){ var g=list.filter(function(t){return taskBucket(t)===st;}); if(!g.length)return; x+='<div class="mt-group-h mt-gh-'+st+'">'+gl[st]+' <span style="opacity:.7">('+g.length+')</span></div><div class="mt-list">'; g.forEach(function(t){ x+=classicFn(t); }); x+='</div>'; }); } else { x+='<div class="mt-list">'; list.forEach(function(t){ x+=classicFn(t); }); x+='</div>'; } return x; }
   var c=''; if(grp){ ord.forEach(function(st){ var g=list.filter(function(t){return taskBucket(t)===st;}); if(!g.length)return; c+='<div class="mt-group-h mt-gh-'+st+'">'+gl[st]+' <span style="opacity:.7">('+g.length+')</span></div><div class="tv-cards">'; g.forEach(function(t){ c+=tvCardG(t,action,whoFn(t)); }); c+='</div>'; }); } else { c+='<div class="tv-cards">'; list.forEach(function(t){ c+=tvCardG(t,action,whoFn(t)); }); c+='</div>'; } return c; }
@@ -8551,8 +8567,16 @@ function renderMyTasks(){
   var glabel=TV_LBL;
   var _tvCardGroup=function(items){ var cls=(LAY==='cards')?'tv-cards':'mt-list'; var x='<div class="'+cls+'">'; items.forEach(function(t){ x+=(LAY==='cards')?myTaskCardNew(t):myTaskRow(t); }); return x+'</div>'; };
   var _tvTable=function(items,grouped){ var x='<table class="tv-table"><colgroup><col style="width:26%"><col style="width:9%"><col style="width:12%"><col style="width:16%"><col style="width:25%"><col style="width:12%"></colgroup><thead><tr><th>Task</th><th>Priority</th><th>Owner</th><th>Due</th><th>Department</th><th>Status</th></tr></thead><tbody>'; if(grouped){ TV_ORD.forEach(function(st){ var g=items.filter(function(t){ return taskBucket(t)===st; }); if(!g.length) return; x+='<tr class="tv-grp tv-grp-'+st+'"><td colspan="6">'+glabel[st]+' <span style="opacity:.65">('+g.length+')</span></td></tr>'; g.forEach(function(t){ x+=myTaskTRow(t); }); }); } else { items.forEach(function(t){ x+=myTaskTRow(t); }); } return x+'</tbody></table>'; };
-  var _grouped=(f==='all'||f==='done');
-  if(!list.length){ h+='<div class="empty" style="padding:26px"><div class="empty-ico">🎉</div><div class="empty-t">Nothing here</div><div class="empty-s">No tasks match this range &amp; filter.</div></div>'; }
+  var _grouped=(f==='all');
+  if(f==='done'){
+    var _on=list.filter(function(t){ return !doneLate(t); }), _lt=list.filter(doneLate);
+    h+=doneSubBar(_on.length,_lt.length);
+    var _sel=(doneSub()==='late')?_lt:_on;
+    if(!_sel.length){ h+='<div class="empty" style="padding:22px"><div class="empty-ico">'+(doneSub()==='late'?'✅':'📂')+'</div><div class="empty-t">'+(doneSub()==='late'?'Nothing done late':'Nothing on time yet')+'</div><div class="empty-s">'+(doneSub()==='late'?'No completed task in this range slipped past its deadline.':'Tasks finished on time will show here.')+'</div></div>'; }
+    else if(LAY==='table'){ h+=_tvTable(_sel,false); }
+    else { h+=_tvCardGroup(_sel); }
+  }
+  else if(!list.length){ h+='<div class="empty" style="padding:26px"><div class="empty-ico">🎉</div><div class="empty-t">Nothing here</div><div class="empty-s">No tasks match this range &amp; filter.</div></div>'; }
   else if(LAY==='table'){ h+=_tvTable(list, _grouped); }
   else if(_grouped){
     TV_ORD.forEach(function(st){
@@ -11044,6 +11068,7 @@ document.addEventListener('click', function(e){
     case 'merge-mf': nlMergeMF(); break;
     case 'mytask-filter': myTaskFilter(el.getAttribute('data-f')); break;
     case 'task-layout': setTaskLayout(el.getAttribute('data-v')); break;
+    case 'done-sub': setDoneSub(el.getAttribute('data-v')); break;
     case 'lead-layout': setLeadLayout(el.getAttribute('data-v')); break;
     case 'open-lead-drawer': openLeadDrawer(el.getAttribute('data-lead')); break;
     case 'close-lead-drawer': closeLeadDrawer(); break;
