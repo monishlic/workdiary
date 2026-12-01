@@ -426,6 +426,9 @@ button,input,select,textarea,optgroup{font-family:inherit}
 .d-status{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:7px;font-size:.78rem;font-weight:600}
 .d-status.pending{background:var(--warning-bg);color:var(--warning-dark)}
 .d-status.done{background:rgba(148,163,184,.15);color:var(--text-muted)}
+.d-status.ontime{background:#e8f6ee;color:#2fa968}
+.d-status.late{background:#fbe8d8;color:#b4530a}
+.late-badge{color:#b4530a !important;background:#fbe8d8 !important}
 .d-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 
 /* ===== Detail drawer — clean bordered layout ===== */
@@ -3109,9 +3112,15 @@ var FB = (function(){
           var _to=String(b.handoverTo||''); var _toName=String(b.handoverName||''); var _dnm=String(b.name||''); var _dnow=nowISO();
           var _mv=col('tasks').where('ownerId','==',_du).get().then(function(qs){ var jobs=[]; var moved=0; qs.forEach(function(d){ var t=d.data(); if(t.status==='Completed'||t.deleted) return; if(!_to) return; moved++; jobs.push(d.ref.set({ ownerId:_to, ownerName:_toName, reassignedFromId:_du, reassignedFromName:_dnm, lastUpdatedTimestamp:_dnow },{merge:true})); }); return Promise.all(jobs).then(function(){ return moved; }); });
           var _rm=col('dueReminders').where('ownerId','==',_du).get().then(function(qs){ return Promise.all(qs.docs.map(function(d){ return _to ? d.ref.set({ownerId:_to, ownerName:_toName},{merge:true}) : d.ref.delete(); })); }).catch(function(){});
+          // Strip the removed person out of every task's loop (they no longer exist).
+          var _tl=col('tasks').where('loop','array-contains',_du).get().then(function(qs){ return Promise.all(qs.docs.map(function(d){ var lp=(d.data().loop||[]).map(String).filter(function(x){return x!==_du;}); return d.ref.set({loop:lp},{merge:true}); })); }).catch(function(){});
+          // Leads where they were an assignee → remove them; if that leaves nobody, hand the lead over.
+          var _lv=col('leads').where('assigneeIds','array-contains',_du).get().then(function(qs){ return Promise.all(qs.docs.map(function(d){ var l=d.data(); var ids=(l.assigneeIds||[]).map(String).filter(function(x){return x!==_du;}); var asg=(Array.isArray(l.assignees)?l.assignees:[]).filter(function(a){return String(a.userId)!==_du;}); var lp=(Array.isArray(l.loop)?l.loop.map(String).filter(function(x){return x!==_du;}):[]); if(!ids.length && _to){ ids=[_to]; asg=[{userId:_to,name:_toName}]; } return d.ref.set({ assigneeIds:ids, assignees:asg, loop:lp, updatedAt:_dnow },{merge:true}); })).then(function(){ return qs.size; }); }).catch(function(){ return 0; });
+          // Leads where they were only in the loop → strip them out.
+          var _ll=col('leads').where('loop','array-contains',_du).get().then(function(qs){ return Promise.all(qs.docs.map(function(d){ var lp=(d.data().loop||[]).map(String).filter(function(x){return x!==_du;}); return d.ref.set({loop:lp},{merge:true}); })); }).catch(function(){});
           var _de=col('users').doc(_du).set({ active:false, deletedAt:_dnow, deletedBy:(me().name||'') },{merge:true});
           var _dlp=col('config').doc('app').get().then(function(s){ if(!s.exists) return; var arr=Array.isArray(s.data().defaultLoop)?s.data().defaultLoop.map(String):[]; var nd=arr.filter(function(x){return x!==_du;}); if(nd.length!==arr.length) return col('config').doc('app').set({defaultLoop:nd, updated:_dnow},{merge:true}); }).catch(function(){});
-          return Promise.all([_mv,_rm,_de,_dlp]).then(function(r){ try{ logAudit('Member removed', _dnm, (_to?('tasks handed to '+_toName):''), ''); }catch(e){} return {ok:true, moved:(r[0]||0)}; });
+          return Promise.all([_mv,_rm,_tl,_lv,_ll,_de,_dlp]).then(function(r){ try{ logAudit('Member removed', _dnm, (_to?('tasks + leads handed to '+_toName):''), ''); }catch(e){} return {ok:true, moved:(r[0]||0), leads:(r[3]||0)}; });
         }
         case 'setMaintenance': {
           if(!isAdmin()) throw new Error('Admin access required.');
@@ -6216,7 +6225,7 @@ function bizCard(l,v,flag,key){ var act=key?(' data-action="biz-drill" data-k="'
 function bizTaskList(arr,nameOf,kind){
   if(!arr.length) return '<div class="nl-empty" style="padding:14px">Nothing here. 🎉</div>';
   return '<div class="biz-list">'+arr.map(function(t){ var od=overdueDays(t); var who=nameOf[String(t.ownerId)]||t.ownerName||'—'; var badge,bcls='';
-    if(t.status==='Completed'){ badge=(t.completedTimestamp?('✓ '+fmtDate(t.completedTimestamp)):'✓ Done'); }
+    if(t.status==='Completed'){ if(doneLate(t)){ badge='⚠ Delayed'+(t.completedTimestamp?' · '+fmtDate(t.completedTimestamp):''); bcls='od'; } else { badge='✓ '+(t.completedTimestamp?fmtDate(t.completedTimestamp):'Done'); } }
     else if(od>0){ badge=od+'d overdue'; bcls='od'; }
     else { badge=t.dueDate?fmtDue(t.dueDate):'no due date'; }
     return '<div class="biz-li"><div class="biz-li-m"><b>'+taskHeadline(t)+'</b><span>'+esc(t.department||'')+' › '+esc(t.category||'')+' · '+esc(who)+'</span></div><span class="biz-due '+bcls+'">'+esc(badge)+'</span></div>';
@@ -7772,7 +7781,8 @@ function searchRow(t){
   var own=String(t.ownerId)===String(App.identity.employeeId);
   var owner = own?'':' <span class="sr-owner">'+esc(t.ownerName||'')+'</span>';
   var attrs = own ? 'data-action="open-task" data-id="'+esc(t.taskId)+'"' : 'data-action="open-admin-task" data-uid="'+esc(t.uid)+'"';
-  return '<div class="card" '+attrs+'><div class="card-body"><div class="card-client">'+prioTag(t.priority)+esc(t.clientName)+owner+'</div><div class="card-meta">'+esc(t.department)+' › '+esc(t.category)+'</div>'+(t.details?'<div class="card-preview">'+esc(t.details)+'</div>':'')+'</div></div>';
+  var _stag = t.status==='Completed' ? ' · <span style="color:'+(doneLate(t)?'#b4530a':'#2fa968')+';font-weight:700">'+(doneLate(t)?'⚠ Delayed':'✓ On time')+'</span>' : '';
+  return '<div class="card" '+attrs+'><div class="card-body"><div class="card-client">'+prioTag(t.priority)+esc(t.clientName)+owner+'</div><div class="card-meta">'+esc(t.department)+' › '+esc(t.category)+_stag+'</div>'+(t.details?'<div class="card-preview">'+esc(t.details)+'</div>':'')+'</div></div>';
 }
 function renderSearch(q){
   q=(q||'').toLowerCase().trim();
@@ -8012,7 +8022,8 @@ function openTask(taskId, editMode){
   } else {
     // ---- Compact, pill-style read-only view (matches the New Task drawer) ----
     var di=dueInfo(t);
-    var stPill = t.status==='Completed' ? '<span class="d-status done">'+ico('check')+' Completed</span>' : (t.status==='In Progress' ? '<span class="d-status ip">&#9881; In Progress</span>' : '<span class="d-status pending">&#9679; Pending</span>');
+    var _dt=doneTag(t);
+    var stPill = t.status==='Completed' ? '<span class="d-status '+_dt.cls+'">'+(_dt.late?'⚠':ico('check'))+' '+_dt.txt+'</span>' : (t.status==='In Progress' ? '<span class="d-status ip">&#9881; In Progress</span>' : '<span class="d-status pending">&#9679; Pending</span>');
     // Title on top, client as a quiet subline, then status/priority chips — reads at a glance.
     h+='<div class="det-titletext">'+esc(t.title||t.clientName||'Task')+'</div>';
     if(t.title && t.clientName) h+='<div class="det-clientline">🧑 '+esc(t.clientName)+'</div>';
@@ -8177,6 +8188,8 @@ function myTaskState(t){
    a task finished the same afternoon would look late. A real set time is used as-is. */
 function taskDueMs(t){ if(!t||!t.dueDate) return null; var s=String(t.dueDate); if(/^\d{4}-\d{2}-\d{2}$/.test(s)){ var p=s.split('-'); return new Date(+p[0],+p[1]-1,+p[2],23,59,59,999).getTime(); } var d=new Date(s); return isNaN(d)?null:d.getTime(); }
 function doneLate(t){ if(!t||t.status!=='Completed'||!t.dueDate||!t.completedTimestamp) return false; var dm=taskDueMs(t); return dm!=null && new Date(t.completedTimestamp).getTime() > dm; }
+/* One place that decides a completed task's badge text/colour, so every surface agrees. */
+function doneTag(t){ if(doneLate(t)) return {cls:'late',txt:'Delayed',late:true}; return {cls:'ontime',txt:(t&&t.dueDate?'On time':'Completed'),late:false}; }
 function taskBucket(t){ var st=myTaskState(t); if(st!=='done') return st; return doneLate(t)?'late':'ontime'; }
 var TV_ORD=['overdue','pending','inprog','ontime','late'];
 var TV_LBL={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed',ontime:'On time',late:'Delayed'};
@@ -8962,10 +8975,15 @@ function openDeleteMember(staffId,name){
   var others=(App._members||App.members||[]).filter(function(m){ return m.active!==false && String(m.userId)!==String(staffId); });
   if(!others.length){ toast('Add or activate another member first — there is no one to hand tasks over to.','warn'); return; }
   var tc=App._adminTaskCache||{}; var active=0; Object.keys(tc).forEach(function(k){ var t=tc[k]; if(t && t.status!=='Completed' && !t.deleted) active++; });
+  // Count their open leads if we have an admin-wide lead list loaded (business/leads view).
+  var _lp=App._bizLeads||(App._leadView&&App._leadView.biz)||null; var activeL=null;
+  if(Array.isArray(_lp)){ activeL=0; _lp.forEach(function(l){ var ids=(l.assigneeIds||[]).map(String); var closed=['won','executed','ignored','lost'].indexOf(String(l.status||'').toLowerCase())>=0; if(ids.indexOf(String(staffId))>=0 && !closed) activeL++; }); }
   var opts=others.map(function(m){ return '<option value="'+esc(m.userId)+'">'+esc(m.name)+(m.role&&m.role!=='Staff'?(' · '+esc(m.role)):'')+'</option>'; }).join('');
-  var hv = active>0 ? ('<div style="margin:14px 0 7px;font-weight:650">'+active+' pending/overdue task'+(active!==1?'s':'')+' → hand over to:</div><select id="dm-handover" style="width:100%;height:38px;border:1px solid #e8eaf0;border-radius:9px;padding:0 10px;font-size:14px;background:#fff">'+opts+'</select>') : '<div style="margin:14px 0;color:#8a8f9c">No pending tasks to hand over.</div>';
+  var _cline = active+' pending task'+(active!==1?'s':'')+' · '+(activeL!=null?(activeL+' open lead'+(activeL!==1?'s':'')):'their open leads');
+  var hv = '<div style="margin:14px 0 7px;font-weight:650">Hand their work over to:</div><div id="dm-cline" style="font-size:12.5px;color:#6b7280;margin-bottom:8px">'+_cline+' will move to this person.</div><select id="dm-handover" style="width:100%;height:38px;border:1px solid #e8eaf0;border-radius:9px;padding:0 10px;font-size:14px;background:#fff">'+opts+'</select>';
   var html='<div style="position:fixed;inset:0;background:rgba(20,22,35,.45);z-index:9999;display:flex;align-items:center;justify-content:center" data-action="dm-close"><div style="background:#fff;border-radius:16px;max-width:440px;width:92%;overflow:hidden" onclick="event.stopPropagation()"><div style="padding:16px 20px;border-bottom:1px solid #e8eaf0;display:flex;align-items:center;gap:10px"><div style="font-weight:800;font-size:16px">Delete '+esc(name)+'</div><button style="margin-left:auto;width:30px;height:30px;border:1px solid #e8eaf0;background:#fff;border-radius:8px;cursor:pointer;font-size:16px;color:#6b7280" data-action="dm-close">✕</button></div><div style="padding:18px 20px"><div style="color:#4a4f57;line-height:1.55;font-size:13.5px">'+esc(name)+' will be removed from the tool and will no longer appear in any task or lead assign list. Tasks they assigned to others are kept. Completed history stays intact.</div>'+hv+'</div><div style="padding:14px 20px;border-top:1px solid #e8eaf0;display:flex;gap:8px;justify-content:flex-end"><button style="height:36px;padding:0 14px;border:1px solid #e8eaf0;background:#fff;border-radius:9px;font-weight:650;cursor:pointer" data-action="dm-close">Cancel</button><button style="height:36px;padding:0 14px;border:none;background:#e5484d;color:#fff;border-radius:9px;font-weight:650;cursor:pointer" data-action="dm-confirm" data-id="'+esc(staffId)+'" data-name="'+esc(name)+'">Delete member</button></div></div></div>';
   var d=document.createElement('div'); d.id='dm-root'; d.innerHTML=html; document.body.appendChild(d);
+  if(activeL===null){ try{ apiCall('allLeads').then(function(r){ var lp=(r&&r.leads)||[]; App._bizLeads=lp; var n=0; lp.forEach(function(l){ var ids=(l.assigneeIds||[]).map(String); var cl=['won','executed','ignored','lost'].indexOf(String(l.status||'').toLowerCase())>=0; if(ids.indexOf(String(staffId))>=0 && !cl) n++; }); var el=document.getElementById('dm-cline'); if(el) el.textContent=active+' pending task'+(active!==1?'s':'')+' · '+n+' open lead'+(n!==1?'s':'')+' will move to this person.'; }).catch(function(){}); }catch(e){} }
 }
 function closeDeleteMember(){ var r=document.getElementById('dm-root'); if(r) r.remove(); }
 function confirmDeleteMember(staffId,name){
@@ -8974,7 +8992,7 @@ function confirmDeleteMember(staffId,name){
   var btn=document.querySelector('[data-action="dm-confirm"]'); if(btn){ btn.disabled=true; btn.textContent='Removing…'; }
   apiCall('deleteMember',{userId:staffId, name:name, handoverTo:to, handoverName:toName}).then(function(res){
     closeDeleteMember();
-    if(res&&res.ok){ toast('✓ '+name+' removed'+(res.moved?(' · '+res.moved+' task'+(res.moved!==1?'s':'')+' handed to '+toName):''),'success'); App._teamCache=null; App._staffView=null; App.view='team'; try{ renderTeam(); }catch(e){} }
+    if(res&&res.ok){ var _parts=[]; if(res.moved) _parts.push(res.moved+' task'+(res.moved!==1?'s':'')); if(res.leads) _parts.push(res.leads+' lead'+(res.leads!==1?'s':'')); toast('✓ '+name+' removed'+(_parts.length?(' · '+_parts.join(' + ')+' handed to '+toName):''),'success'); App._teamCache=null; App._staffView=null; App.view='team'; try{ renderTeam(); }catch(e){} }
     else toast((res&&res.error)||'Could not remove member.','error');
   }).catch(function(e){ closeDeleteMember(); toast((e&&e.message)||'Could not remove member.','error'); });
 }
@@ -9213,7 +9231,7 @@ function taskCardStatic(t,isDone){
   h+='<div class="card-meta">'+meta+'</div>';
   if(t.details) h+='<div class="card-preview">'+esc(t.details)+'</div>';
   h+='</div>';
-  if(isDone){ h+='<div class="card-right"><span class="done-badge">'+ico('check')+' Completed</span></div>'; }
+  if(isDone){ var _cdt=doneTag(t); h+='<div class="card-right"><span class="done-badge'+(_cdt.late?' late-badge':'')+'">'+(_cdt.late?'⚠':ico('check'))+' '+_cdt.txt+'</span></div>'; }
   else { var d=daysSince(t.createdTimestamp); var cls=d<=2?'days-ok':d<=5?'days-warn':'days-urgent'; var lbl=d===0?'Today':d===1?'1 day':d+' days'; h+='<div class="card-right"><span class="days '+cls+'">'+lbl+'</span></div>'; }
   h+='</div>'; return h;
 }
@@ -9781,7 +9799,8 @@ function sharedCard(t){
   h+='</div>';
   h+='<div class="sc-cat">'+esc(t.department)+' \u203a '+esc(t.category)+'</div>';
   if(t.details) h+='<div class="card-preview">'+esc(t.details)+'</div>';
-  h+='</div><div class="card-right"><span class="'+(isDone?'done-badge':'days days-warn')+'">'+(isDone?ico('check')+' Done':'\u23f3 '+esc(t.status))+'</span></div></div>';
+  var _sdt=isDone?doneTag(t):null;
+  h+='</div><div class="card-right"><span class="'+(isDone?('done-badge'+(_sdt.late?' late-badge':'')):'days days-warn')+'">'+(isDone?((_sdt.late?'\u26a0':ico('check'))+' '+_sdt.txt):'\u23f3 '+esc(t.status))+'</span></div></div>';
   return h;
 }
 function openShared(uid){
@@ -9960,7 +9979,8 @@ function taskCardAdmin(t){
   h+='<div class="card-meta">'+meta+'</div>';
   if(t.details) h+='<div class="card-preview">'+esc(t.details)+'</div>';
   h+='</div><div class="card-right">';
-  h+='<span class="'+(isDone?'done-badge':'days days-warn')+'">'+(isDone?ico('check')+' Done':'⏳ '+esc(t.status))+'</span>';
+  var _odt=isDone?doneTag(t):null;
+  h+='<span class="'+(isDone?('done-badge'+(_odt.late?' late-badge':'')):'days days-warn')+'">'+(isDone?((_odt.late?'⚠':ico('check'))+' '+_odt.txt):'⏳ '+esc(t.status))+'</span>';
   // Oversight is READ-ONLY. Only an ADMIN may delete; nobody edits/completes another's task from here (that's the assigner/owner's job).
   if(App.identity.role==='Admin') h+='<button class="btn btn-ghost btn-sm" data-action="admin-del-task" data-uid="'+esc(t.uid)+'" data-client="'+esc(t.clientName)+'" title="Delete this task for everyone" style="color:var(--danger)">🗑</button>';
   h+='</div></div>'; return h;
