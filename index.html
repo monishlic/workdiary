@@ -661,7 +661,8 @@ button,input,select,textarea,optgroup{font-family:inherit}
 .mt-gh-overdue{color:var(--danger)} .mt-gh-overdue::before{background:var(--danger)}
 .mt-gh-pending{color:#b8860b} .mt-gh-pending::before{background:var(--warning)}
 .mt-gh-inprog{color:#3b82f6} .mt-gh-inprog::before{background:#3b82f6}
-.mt-gh-done{color:var(--success)} .mt-gh-done::before{background:var(--success)}
+.mt-gh-done,.mt-gh-ontime{color:var(--success)} .mt-gh-done::before,.mt-gh-ontime::before{background:var(--success)}
+.mt-gh-late{color:#b4530a} .mt-gh-late::before{background:#b4530a}
 .cal-dot.over{background:#b91c1c}
 .podium{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;align-items:end;margin-bottom:22px}
 .pod{background:var(--bg-card);border:1px solid var(--border);border-radius:16px;padding:16px 10px;text-align:center;position:relative}
@@ -685,6 +686,7 @@ button,input,select,textarea,optgroup{font-family:inherit}
 .lb-bar span{display:block;height:100%;background:linear-gradient(90deg,#6366f1,#8b5cf6)}
 .lb-metrics{display:flex;flex-wrap:wrap;gap:12px;font-size:.76rem;color:var(--text-sec)}
 .lb-over{color:#b91c1c;font-weight:700}
+.lb-late{color:#b4530a;font-weight:700}
 .lb-score{font-size:1.5rem;font-weight:800;color:var(--accent);text-align:center;min-width:56px}
 .lb-score small{display:block;font-size:.6rem;color:var(--text-muted);font-weight:600}
 .sr-owner{font-size:.68rem;font-weight:700;color:var(--accent);background:var(--accent-soft);padding:1px 8px;border-radius:8px;margin-left:6px}
@@ -1681,13 +1683,14 @@ h1,h2,h3,.cat-title,.dash-hero h2,.hero-eyebrow,.sb-brand,.id-name,.avpick-hero 
 .tcard-top{ display:flex; align-items:center; gap:10px; min-width:0; }
 .tcard-client{ flex:1; min-width:0; font-size:1rem; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .tcard-status{ flex:none; font-size:.64rem; font-weight:800; padding:4px 10px; border-radius:999px; letter-spacing:.02em; }
-.tcard-status.st-overdue{ background:var(--danger); color:#fff; } .tcard-status.st-pending{ background:var(--warning); color:#231a00; } .tcard-status.st-inprog{ background:#3b82f6; color:#fff; } .tcard-status.st-done{ background:var(--success); color:#fff; }
+.tcard-status.st-overdue{ background:var(--danger); color:#fff; } .tcard-status.st-pending{ background:var(--warning); color:#231a00; } .tcard-status.st-inprog{ background:#3b82f6; color:#fff; } .tcard-status.st-done{ background:var(--success); color:#fff; } .tcard-status.st-done.st-late{ background:#b4530a; color:#fff; }
 .tcard-pills{ display:flex; flex-wrap:wrap; gap:7px; }
 .tpill{ display:inline-flex; align-items:center; gap:5px; font-size:.73rem; font-weight:600; color:var(--text-sec); background:var(--accent-soft); border-radius:999px; padding:4px 10px; }
 .tpill i{ font-style:normal; }
 .tcard.st-overdue .tp-due{ background:var(--danger-bg); color:var(--danger-dark); }
 .tcard.st-pending .tp-due{ background:var(--warning-bg); color:var(--warning-dark); }
 .tp-doneon{ background:var(--success-bg); color:var(--success-dark); }
+.tp-donelate{ background:#fbe8d8; color:#b4530a; }
 .tp-pri.pri-high{ background:var(--danger-bg); color:var(--danger-dark); } .tp-pri.pri-medium{ background:var(--warning-bg); color:var(--warning-dark); } .tp-pri.pri-low{ background:var(--success-bg); color:var(--success-dark); }
 .tp-by{ background:rgba(20,21,26,.06); }
 .tp-from{ background:rgba(124,92,255,.12); color:#6b46e0; }
@@ -2616,8 +2619,8 @@ textarea.nl-in{min-height:64px;resize:vertical}
         <div class="at-r">
           <span class="at-r-l">👥 Assign to <span class="req">*</span></span>
           <div class="at-r-c">
-            <div class="nl-asg-tools"><button type="button" class="nl-alllink" data-action="nl-pick-all">Select all</button><label class="nl-tickrow"><input type="checkbox" id="nl-dept-all-cb" data-action="nl-dept-all"> Whole <b id="nl-dept-all-lbl">department</b></label></div>
-            <div id="nl-a-people" class="nl-people"></div>
+            <div class="nl-asg-tools"><button type="button" class="nl-alllink" data-action="nl-pick-all">Select all</button></div>
+            <div id="nl-a-people-chips"></div>
           </div>
         </div>
         <div class="at-r">
@@ -3072,6 +3075,16 @@ var FB = (function(){
           _msch=_msch.map(function(t){return t.length===4?('0'+t):t;}).filter(function(v,i,a){return a.indexOf(v)===i;}).sort();
           return col('config').doc('app').set({ mailSchedule:_msch, updated:nowISO() },{merge:true}).then(function(){ return {ok:true}; });
         }
+        case 'deleteMember': {
+          if(!isAdmin()) throw new Error('Admin access required.');
+          var _du=String(b.userId||''); if(!_du) throw new Error('No user.');
+          var _to=String(b.handoverTo||''); var _toName=String(b.handoverName||''); var _dnm=String(b.name||''); var _dnow=nowISO();
+          var _mv=col('tasks').where('ownerId','==',_du).get().then(function(qs){ var jobs=[]; var moved=0; qs.forEach(function(d){ var t=d.data(); if(t.status==='Completed'||t.deleted) return; if(!_to) return; moved++; jobs.push(d.ref.set({ ownerId:_to, ownerName:_toName, reassignedFromId:_du, reassignedFromName:_dnm, lastUpdatedTimestamp:_dnow },{merge:true})); }); return Promise.all(jobs).then(function(){ return moved; }); });
+          var _rm=col('dueReminders').where('ownerId','==',_du).get().then(function(qs){ return Promise.all(qs.docs.map(function(d){ return _to ? d.ref.set({ownerId:_to, ownerName:_toName},{merge:true}) : d.ref.delete(); })); }).catch(function(){});
+          var _de=col('users').doc(_du).set({ active:false, deletedAt:_dnow, deletedBy:(me().name||'') },{merge:true});
+          var _dlp=col('config').doc('app').get().then(function(s){ if(!s.exists) return; var arr=Array.isArray(s.data().defaultLoop)?s.data().defaultLoop.map(String):[]; var nd=arr.filter(function(x){return x!==_du;}); if(nd.length!==arr.length) return col('config').doc('app').set({defaultLoop:nd, updated:_dnow},{merge:true}); }).catch(function(){});
+          return Promise.all([_mv,_rm,_de,_dlp]).then(function(r){ try{ logAudit('Member removed', _dnm, (_to?('tasks handed to '+_toName):''), ''); }catch(e){} return {ok:true, moved:(r[0]||0)}; });
+        }
         case 'setMaintenance': {
           if(!isAdmin()) throw new Error('Admin access required.');
           var _mp={ maintenance:!!b.on, updated:nowISO() };
@@ -3273,11 +3286,11 @@ var FB = (function(){
             var users=docsToArr(r[0]), tasks=docsToArr(r[1]), notes=docsToArr(r[2]);
             var now=Date.now(), wk=now-7*86400000, S={};
             function ct(x){ return x?new Date(x).getTime():0; }
-            users.forEach(function(u){ if(u.active===false) return; S[u.userId]={userId:u.userId,name:u.name,role:u.role,lastActive:u.lastActive||'',total:0,completed:0,onTime:0,assigned:0,notes:0,completed7:0,assigned7:0,overdue:0,onTime7:0}; });
+            users.forEach(function(u){ if(u.active===false) return; S[u.userId]={userId:u.userId,name:u.name,role:u.role,lastActive:u.lastActive||'',total:0,completed:0,onTime:0,assigned:0,notes:0,completed7:0,assigned7:0,overdue:0,onTime7:0,late:0,nodue:0,late7:0,nodue7:0}; });
             tasks.forEach(function(t){
               var o=S[t.ownerId];
               if(o){ o.total++;
-                if(t.status==='Completed'){ o.completed++; var c=ct(t.completedTimestamp); if(c>=wk)o.completed7++; if(t.dueDate){ var due=ct(t.dueDate); if(c&&c<=due){ o.onTime++; if(c>=wk)o.onTime7++; } } }
+                if(t.status==='Completed'){ o.completed++; var c=ct(t.completedTimestamp); var _rec=(c>=wk); if(_rec)o.completed7++; if(!t.dueDate){ o.nodue++; if(_rec)o.nodue7++; } else { var due=taskDueMs(t); if(c&&due!=null&&c<=due){ o.onTime++; if(_rec)o.onTime7++; } else if(c){ o.late++; if(_rec)o.late7++; } else { o.nodue++; if(_rec)o.nodue7++; } } }
                 else if(t.dueDate && ct(t.dueDate)<now){ o.overdue++; }
               }
               var a=S[t.assignedById]; if(a && String(t.assignedById)!==String(t.ownerId)){ a.assigned++; if(ct(t.createdTimestamp)>=wk) a.assigned7++; }
@@ -4722,7 +4735,7 @@ function nlOpenAssign(){
   document.getElementById('nl-a-desc').value='';
   var lbl0=document.getElementById('nl-dept-all-lbl'); if(lbl0) lbl0.textContent=(deps[0]&&deps[0].department)||'department';
   var cb0=document.getElementById('nl-dept-all-cb'); if(cb0) cb0.checked=false;
-  try{ var _me=String(App.identity.employeeId); var _oth=(App.members||[]).filter(function(m){ return String(m.userId)!==_me; }).map(function(m){ return {userId:m.userId, name:m.name, role:(m.role&&m.role!=='Staff'?m.role:'')}; }); var _dl=(App.defaultLoop||[]).map(String).filter(function(u){ return u!==_me; }); Chips.init('nl-a-loop-chips', _oth, {selected:_dl, placeholder:'Add people to loop…'}); }catch(e){}
+  try{ var _me=String(App.identity.employeeId); var _oth=(App.members||[]).filter(function(m){ return String(m.userId)!==_me; }).map(function(m){ return {userId:m.userId, name:m.name, role:(m.role&&m.role!=='Staff'?m.role:'')}; }); var _dl=(App.defaultLoop||[]).map(String).filter(function(u){ return u!==_me; }); Chips.init('nl-a-loop-chips', _oth, {selected:_dl, placeholder:'Add people to loop…'}); var _all=(App.members||[]).filter(function(m){ return m.active!==false; }).map(function(m){ return {userId:m.userId, name:(String(m.userId)===_me?(m.name+' (me)'):m.name), role:(m.role&&m.role!=='Staff'?m.role:'')}; }); Chips.init('nl-a-people-chips', _all, {selected:[], placeholder:'Select staff to assign…'}); }catch(e){}
   nlPaintPr(); nlPaintPeople();
   openModal('nl-assign-modal');
 }
@@ -4735,7 +4748,7 @@ function nlPaintPeople(){
   box.innerHTML=html||'<span class="nl-hint">No team members loaded.</span>';
 }
 function nlTogglePick(id){ App._nlPick=App._nlPick||{ids:{},pr:'medium'}; var s=App._nlPick.ids; if(s[String(id)]) delete s[String(id)]; else s[String(id)]=1; nlPaintPeople(); }
-function nlPickAll(){ App._nlPick=App._nlPick||{ids:{},pr:'medium'}; var s={}; (App.members||[]).forEach(function(m){ s[String(m.userId)]=1; }); App._nlPick.ids=s; nlPaintPeople(); }
+function nlPickAll(){ try{ var cs=Chips.state['nl-a-people-chips']; if(cs){ cs.sel=(App.members||[]).filter(function(m){return m.active!==false;}).map(function(m){return String(m.userId);}); Chips._paint('nl-a-people-chips'); } }catch(e){} }
 function nlSetPr(p){ App._nlPick=App._nlPick||{ids:{},pr:'medium'}; App._nlPick.pr=p; nlPaintPr(); }
 function nlOpenProcesses(){
   nlEnsureProcesses();
@@ -4794,8 +4807,7 @@ function nlSubmitAssign(){
   if(App._nlBusy) return;
   var client=(document.getElementById('nl-a-client').value||'').trim();
   if(!client){ toast('Add a client name first.','warn'); return; }
-  var sel=(App._nlPick&&App._nlPick.ids)||{};
-  var ids=Object.keys(sel);
+  var ids=(function(){ try{ return (Chips.get('nl-a-people-chips')||[]).map(String); }catch(e){ return []; } })();
   if(!ids.length){ toast('Pick at least one person to assign to.','warn'); return; }
   var assignees=ids.map(function(id){ var m=(App.members||[]).find(function(x){return String(x.userId)===String(id);})||{userId:id,name:'—'}; return {userId:String(id),name:m.name}; });
   var _dep=document.getElementById('nl-a-dept').value; var _proc=document.getElementById('nl-a-cat').value;
@@ -6213,7 +6225,7 @@ function bizDetailTaskRow(t){
   else meta.push('📅 '+esc(t.dueDate?fmtDateTime(t.dueDate):'No due date'));
   meta.push('🏷 '+esc(t.department)+' › '+esc(t.category));
   if(t.assignedByName && String(t.assignedById)!==String(t.ownerId)) meta.push('↪ by '+esc(t.assignedByName));
-  return '<div class="mt-row mt-'+st+'" data-action="open-admin-task" data-uid="'+esc(t.uid)+'"><div class="mt-main"><div class="mt-top">'+prioTag(t.priority)+'<span class="mt-client">'+taskHeadline(t)+'</span><span class="mt-state mt-'+st+'">'+lbl+'</span></div><div class="mt-meta">'+meta.join(' <span class="mt-sep">·</span> ')+'</div></div></div>';
+  return '<div class="mt-row mt-'+st+'" data-action="open-admin-task" data-uid="'+esc(t.uid)+'"><div class="mt-main"><div class="mt-top">'+prioTag(t.priority)+'<span class="mt-client">'+taskHeadline(t)+'</span>'+(st==='done'?tvStPill(t):'<span class="mt-state mt-'+st+'">'+lbl+'</span>')+'</div><div class="mt-meta">'+meta.join(' <span class="mt-sep">·</span> ')+'</div></div></div>';
 }
 function bizLeadCard(l){
   var eff=nlEffective(l);
@@ -6580,16 +6592,17 @@ function taskCard(t,isDone,showCat){
   var byOther = t.assignedById && String(t.assignedById)!==String(App.identity.employeeId);
   var st = isDone?'done':(t.status==='In Progress'?'inprog':((t.dueDate&&new Date(t.dueDate).getTime()<Date.now())?'overdue':'pending'));
   var stLbl={done:'Completed',inprog:'In Progress',overdue:'Overdue',pending:'Pending'}[st];
+  var _dl=isDone&&doneLate(t); if(isDone){ stLbl = t.dueDate ? (_dl?'⚠ Done late':'✓ On time') : '✓ Completed'; }
   var di=dueInfo(t);
   var h='<div class="card tcard st-'+st+(isDone?' done':'')+(heat>=0.08?' hot':'')+'" style="--heat:'+heat.toFixed(2)+'" data-action="open-task" data-id="'+esc(t.taskId)+'">';
   h+='<div class="tcard-l">';
   // Header — title (or client on older tasks) + status
-  h+='<div class="tcard-top"><span class="tcard-client">'+taskHeadline(t)+'</span>'+commentBadge(t)+'<span class="tcard-status st-'+st+'">'+stLbl+'</span></div>';
+  h+='<div class="tcard-top"><span class="tcard-client">'+taskHeadline(t)+'</span>'+commentBadge(t)+'<span class="tcard-status st-'+st+(_dl?' st-late':'')+'">'+stLbl+'</span></div>';
   // Detail pills — one neat chip per attribute
   h+='<div class="tcard-pills">';
   /* client name now appears in the card headline */
   h+='<span class="tpill"><i>🏷</i>'+esc(t.department)+' › '+esc(t.category)+'</span>';
-  if(isDone){ if(t.completedTimestamp) h+='<span class="tpill tp-doneon"><i>✓</i>'+esc(fmtDate(t.completedTimestamp))+'</span>'; }
+  if(isDone){ if(t.completedTimestamp) h+='<span class="tpill '+(_dl?'tp-donelate':'tp-doneon')+'"><i>'+(_dl?'⚠':'✓')+'</i>'+esc(fmtDate(t.completedTimestamp))+(_dl&&t.dueDate?' · due '+esc(fmtDate(t.dueDate)):'')+'</span>'; }
   else h+='<span class="tpill tp-due"><i>📅</i>'+(t.dueDate?esc(fmtDue(t.dueDate))+(di?' · '+esc(di.label):''):'No due date')+'</span>';
   if(!isDone && t.priority) h+='<span class="tpill tp-pri pri-'+esc(t.priority)+'">'+({high:'🔴 High',medium:'🟠 Medium',low:'🟢 Low'}[t.priority]||esc(t.priority))+'</span>';
   if(byOther) h+='<span class="tpill tp-by"><i>👤</i>by '+esc(t.assignedByName||'')+'</span>';
@@ -7701,12 +7714,16 @@ function renderList(){
   else { title='All Work'; list=App.tasks.slice().sort(function(a,b){return new Date(b.createdTimestamp)-new Date(a.createdTimestamp);}); desc=list.length+' item'+(list.length!==1?'s':''); }
 
   var h='<div class="cat-head"><div class="crumb">'+(f==='completed'?'History':'Overview')+'</div><div class="cat-title">'+title+'</div><div class="cat-sub">'+desc+'</div></div>';
-  h+='<div class="task-list">';
   if(list.length===0){
     var msg=f==='completed'?'Finish some pending work and it will appear here.':f==='today-added'?'Nothing added today yet.':f==='today-done'?'Nothing cleared today yet.':'Nothing here yet.';
-    h+='<div class="empty"><div class="empty-ico">'+(f==='completed'?'📂':'🎉')+'</div><div class="empty-t">Nothing to show</div><div class="empty-s">'+msg+'</div></div>';
-  } else { list.forEach(function(t){ h+=taskCard(t,t.status==='Completed',true); }); }
-  h+='</div>';
+    h+='<div class="task-list"><div class="empty"><div class="empty-ico">'+(f==='completed'?'📂':'🎉')+'</div><div class="empty-t">Nothing to show</div><div class="empty-s">'+msg+'</div></div></div>';
+  } else if(f==='completed'){
+    var _ot=list.filter(function(t){return !doneLate(t);}), _lt=list.filter(doneLate);
+    if(_ot.length){ h+='<div class="sec-title" style="color:#2fa968">✓ On time <span style="opacity:.7">('+_ot.length+')</span></div><div class="task-list">'; _ot.forEach(function(t){ h+=taskCard(t,true,true); }); h+='</div>'; }
+    if(_lt.length){ h+='<div class="sec-title" style="color:#b4530a;margin-top:14px">⚠ Done late <span style="opacity:.7">('+_lt.length+')</span></div><div class="task-list">'; _lt.forEach(function(t){ h+=taskCard(t,true,true); }); h+='</div>'; }
+  } else {
+    h+='<div class="task-list">'; list.forEach(function(t){ h+=taskCard(t,t.status==='Completed',true); }); h+='</div>';
+  }
   document.getElementById('content').innerHTML=h;
 }
 
@@ -8114,6 +8131,18 @@ function myTaskState(t){
   if(t.dueDate && new Date(t.dueDate).getTime()<Date.now()) return 'overdue';
   return 'pending';
 }
+/* ---- On-time vs late completion -------------------------------------------
+   A finished task counts as "late" only when it was completed AFTER its due
+   date. No due date, or a legacy task with no completion stamp, is never late. */
+/* Effective deadline in ms. A date-only due date (picked with no time, stored at
+   midnight) means "by the END of that day", so we push it to 23:59:59.999 — otherwise
+   a task finished the same afternoon would look late. A real set time is used as-is. */
+function taskDueMs(t){ if(!t||!t.dueDate) return null; var s=String(t.dueDate); if(/^\d{4}-\d{2}-\d{2}$/.test(s)){ var p=s.split('-'); return new Date(+p[0],+p[1]-1,+p[2],23,59,59,999).getTime(); } var d=new Date(s); return isNaN(d)?null:d.getTime(); }
+function doneLate(t){ if(!t||t.status!=='Completed'||!t.dueDate||!t.completedTimestamp) return false; var dm=taskDueMs(t); return dm!=null && new Date(t.completedTimestamp).getTime() > dm; }
+function taskBucket(t){ var st=myTaskState(t); if(st!=='done') return st; return doneLate(t)?'late':'ontime'; }
+var TV_ORD=['overdue','pending','inprog','ontime','late'];
+var TV_LBL={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed',ontime:'On time',late:'Done late'};
+function tvStPill(t){ var st=myTaskState(t); if(st==='done'){ return doneLate(t)?'<span class="tv-st late">⚠ Done late</span>':(t.dueDate?'<span class="tv-st ontime">✓ On time</span>':'<span class="tv-st done">✓ Completed</span>'); } var lbl={overdue:'Overdue',pending:'Pending',inprog:'In Progress'}[st]; return '<span class="tv-st '+st+'">'+lbl+'</span>'; }
 function myTaskRow(t){
   var st=myTaskState(t);
   var lbl={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed'}[st];
@@ -8123,13 +8152,13 @@ function myTaskRow(t){
   meta.push('📅 '+esc(t.dueDate?fmtDateTime(t.dueDate):'No due date'));
   meta.push('🏷 '+esc(t.department)+' › '+esc(t.category));
   if(t.reassignedFromName) meta.push('↪ from '+esc(t.reassignedFromName));
-  return '<div class="mt-row mt-'+st+'" data-action="open-task" data-id="'+esc(t.taskId)+'"><div class="mt-main"><div class="mt-top">'+prioTag(t.priority)+'<span class="mt-client">'+esc(t.title||t.clientName)+'</span><span class="mt-state mt-'+st+'">'+lbl+'</span></div><div class="mt-meta">'+meta.join(' <span class="mt-sep">·</span> ')+'</div></div></div>';
+  return '<div class="mt-row mt-'+st+'" data-action="open-task" data-id="'+esc(t.taskId)+'"><div class="mt-main"><div class="mt-top">'+prioTag(t.priority)+'<span class="mt-client">'+esc(t.title||t.clientName)+'</span>'+(st==='done'?tvStPill(t):'<span class="mt-state mt-'+st+'">'+lbl+'</span>')+'</div><div class="mt-meta">'+meta.join(' <span class="mt-sep">·</span> ')+'</div></div></div>';
 }
 function tvOwner(t){ var byOther = t.assignedById && String(t.assignedById)!==String(App.identity.employeeId); return byOther ? esc(t.assignedByName||'') : 'Self'; }
 function myTaskCardNew(t){
   var st=myTaskState(t); var lbl={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed'}[st];
   return '<div class="tvc p-'+esc(t.priority||'medium')+(st==='done'?' done':'')+'" data-action="open-task" data-id="'+esc(t.taskId)+'">'+
-    '<div class="tvc-top">'+prioTag(t.priority)+'<span class="tvc-ttl">'+esc(t.title||t.clientName)+'</span><span class="tv-st '+st+'">'+lbl+'</span></div>'+
+    '<div class="tvc-top">'+prioTag(t.priority)+'<span class="tvc-ttl">'+esc(t.title||t.clientName)+'</span>'+tvStPill(t)+'</div>'+
     '<div class="tvc-meta"><span class="tvc-seg">👤 '+tvOwner(t)+'</span><span class="tvc-seg">📅 '+esc(t.dueDate?fmtDateTime(t.dueDate):'No due date')+'</span></div>'+
     '<div class="tvc-foot"><span class="tvc-dept">'+esc(t.department)+' › '+esc(t.category)+'</span></div></div>';
 }
@@ -8139,7 +8168,7 @@ function myTaskTRow(t){
     '<td>'+prioTag(t.priority)+'</td><td style="color:#5a5f6b">'+tvOwner(t)+'</td>'+
     '<td style="color:#8a8f9c">'+esc(t.dueDate?fmtDateTime(t.dueDate):'—')+'</td>'+
     '<td style="color:#5a5f6b">'+esc(t.department)+' › '+esc(t.category)+'</td>'+
-    '<td><span class="tv-st '+st+'">'+lbl+'</span></td></tr>';
+    '<td>'+tvStPill(t)+'</td></tr>';
 }
 function setTaskLayout(v){ App._taskLayout=v; try{ localStorage.setItem('edTaskLayout',v); }catch(e){} var vw=App.view; if(vw==='assigned') renderAssignedByMe(); else if(vw==='looped') renderLooped(); else if(vw==='teamtasks') renderTaskTeams(); else renderMyTasks(); }
 function tvLay(){ if(!App._taskLayout){ try{ App._taskLayout=localStorage.getItem('edTaskLayout')||'cards'; }catch(e){ App._taskLayout='cards'; } } return App._taskLayout; }
@@ -8148,12 +8177,12 @@ function tvToolbar(){ var L=tvLay(); return '<div class="tv-toolbar"><div class=
   '<button class="tv-tg'+(L==='cards'?' on':'')+'" data-action="task-layout" data-v="cards">\u25ad Cards</button>'+
   '<button class="tv-tg'+(L==='classic'?' on':'')+'" data-action="task-layout" data-v="classic">\u2630 Classic</button></div></div>'; }
 function tvTableWrap(inner){ return '<table class="tv-table"><colgroup><col style="width:26%"><col style="width:9%"><col style="width:12%"><col style="width:16%"><col style="width:25%"><col style="width:12%"></colgroup><thead><tr><th>Task</th><th>Priority</th><th>Owner</th><th>Due</th><th>Department</th><th>Status</th></tr></thead><tbody>'+inner+'</tbody></table>'; }
-function tvCardG(t,action,who){ var st=myTaskState(t); var lbl={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed'}[st]; var idAttr=(action==='open-shared')?('data-uid="'+esc(t.uid)+'"'):('data-id="'+esc(t.taskId)+'"'); return '<div class="tvc p-'+esc(t.priority||'medium')+(st==='done'?' done':'')+'" data-action="'+action+'" '+idAttr+'><div class="tvc-top">'+prioTag(t.priority)+'<span class="tvc-ttl">'+esc(t.title||t.clientName||'Task')+'</span><span class="tv-st '+st+'">'+lbl+'</span></div><div class="tvc-meta"><span class="tvc-seg">\uD83D\uDC64 '+esc(who)+'</span><span class="tvc-seg">\uD83D\uDCC5 '+esc(t.dueDate?fmtDateTime(t.dueDate):'No due date')+'</span></div><div class="tvc-foot"><span class="tvc-dept">'+esc(t.department)+' \u203a '+esc(t.category)+'</span></div></div>'; }
+function tvCardG(t,action,who){ var st=myTaskState(t); var lbl={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed'}[st]; var idAttr=(action==='open-shared')?('data-uid="'+esc(t.uid)+'"'):('data-id="'+esc(t.taskId)+'"'); return '<div class="tvc p-'+esc(t.priority||'medium')+(st==='done'?' done':'')+'" data-action="'+action+'" '+idAttr+'><div class="tvc-top">'+prioTag(t.priority)+'<span class="tvc-ttl">'+esc(t.title||t.clientName||'Task')+'</span>'+tvStPill(t)+'</div><div class="tvc-meta"><span class="tvc-seg">\uD83D\uDC64 '+esc(who)+'</span><span class="tvc-seg">\uD83D\uDCC5 '+esc(t.dueDate?fmtDateTime(t.dueDate):'No due date')+'</span></div><div class="tvc-foot"><span class="tvc-dept">'+esc(t.department)+' \u203a '+esc(t.category)+'</span></div></div>'; }
 function tvTRowG(t,action,who){ var st=myTaskState(t); var lbl={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed'}[st]; var idAttr=(action==='open-shared')?('data-uid="'+esc(t.uid)+'"'):('data-id="'+esc(t.taskId)+'"'); return '<tr data-action="'+action+'" '+idAttr+'><td style="font-weight:650">'+esc(t.title||t.clientName||'Task')+'</td><td>'+prioTag(t.priority)+'</td><td style="color:#5a5f6b">'+esc(who)+'</td><td style="color:#8a8f9c">'+esc(t.dueDate?fmtDateTime(t.dueDate):'\u2014')+'</td><td style="color:#5a5f6b">'+esc(t.department)+' \u203a '+esc(t.category)+'</td><td><span class="tv-st '+st+'">'+lbl+'</span></td></tr>'; }
-function tvStatusBody(list,f,action,whoFn,classicFn){ var L=tvLay(); var gl={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed'}; var ord=['overdue','pending','inprog','done'];
-  if(L==='table'){ var r=''; if(f==='all'){ ord.forEach(function(st){ var g=list.filter(function(t){return myTaskState(t)===st;}); if(!g.length)return; r+='<tr class="tv-grp tv-grp-'+st+'"><td colspan="6">'+gl[st]+' <span style="opacity:.65">('+g.length+')</span></td></tr>'; g.forEach(function(t){ r+=tvTRowG(t,action,whoFn(t)); }); }); } else { list.forEach(function(t){ r+=tvTRowG(t,action,whoFn(t)); }); } return tvTableWrap(r); }
-  if(L==='classic'){ var x=''; if(f==='all'){ ord.forEach(function(st){ var g=list.filter(function(t){return myTaskState(t)===st;}); if(!g.length)return; x+='<div class="mt-group-h mt-gh-'+st+'">'+gl[st]+' <span style="opacity:.7">('+g.length+')</span></div><div class="mt-list">'; g.forEach(function(t){ x+=classicFn(t); }); x+='</div>'; }); } else { x+='<div class="mt-list">'; list.forEach(function(t){ x+=classicFn(t); }); x+='</div>'; } return x; }
-  var c=''; if(f==='all'){ ord.forEach(function(st){ var g=list.filter(function(t){return myTaskState(t)===st;}); if(!g.length)return; c+='<div class="mt-group-h mt-gh-'+st+'">'+gl[st]+' <span style="opacity:.7">('+g.length+')</span></div><div class="tv-cards">'; g.forEach(function(t){ c+=tvCardG(t,action,whoFn(t)); }); c+='</div>'; }); } else { c+='<div class="tv-cards">'; list.forEach(function(t){ c+=tvCardG(t,action,whoFn(t)); }); c+='</div>'; } return c; }
+function tvStatusBody(list,f,action,whoFn,classicFn){ var L=tvLay(); var gl=TV_LBL; var ord=TV_ORD; var grp=(f==='all'||f==='done');
+  if(L==='table'){ var r=''; if(grp){ ord.forEach(function(st){ var g=list.filter(function(t){return taskBucket(t)===st;}); if(!g.length)return; r+='<tr class="tv-grp tv-grp-'+st+'"><td colspan="6">'+gl[st]+' <span style="opacity:.65">('+g.length+')</span></td></tr>'; g.forEach(function(t){ r+=tvTRowG(t,action,whoFn(t)); }); }); } else { list.forEach(function(t){ r+=tvTRowG(t,action,whoFn(t)); }); } return tvTableWrap(r); }
+  if(L==='classic'){ var x=''; if(grp){ ord.forEach(function(st){ var g=list.filter(function(t){return taskBucket(t)===st;}); if(!g.length)return; x+='<div class="mt-group-h mt-gh-'+st+'">'+gl[st]+' <span style="opacity:.7">('+g.length+')</span></div><div class="mt-list">'; g.forEach(function(t){ x+=classicFn(t); }); x+='</div>'; }); } else { x+='<div class="mt-list">'; list.forEach(function(t){ x+=classicFn(t); }); x+='</div>'; } return x; }
+  var c=''; if(grp){ ord.forEach(function(st){ var g=list.filter(function(t){return taskBucket(t)===st;}); if(!g.length)return; c+='<div class="mt-group-h mt-gh-'+st+'">'+gl[st]+' <span style="opacity:.7">('+g.length+')</span></div><div class="tv-cards">'; g.forEach(function(t){ c+=tvCardG(t,action,whoFn(t)); }); c+='</div>'; }); } else { c+='<div class="tv-cards">'; list.forEach(function(t){ c+=tvCardG(t,action,whoFn(t)); }); c+='</div>'; } return c; }
 function tvFlatBody(list,action,whoFn,classicFn){ var L=tvLay(); if(L==='table'){ var r=''; list.forEach(function(t){ r+=tvTRowG(t,action,whoFn(t)); }); return tvTableWrap(r); } if(L==='classic'){ var x='<div class="mt-list">'; list.forEach(function(t){ x+=classicFn(t); }); return x+'</div>'; } var c='<div class="tv-cards">'; list.forEach(function(t){ c+=tvCardG(t,action,whoFn(t)); }); return c+'</div>'; }
 function tvStyle(){ return '<style>'+
   '.tv-toolbar{display:flex;justify-content:flex-end;margin:4px 0 12px}'+
@@ -8176,12 +8205,12 @@ function tvStyle(){ return '<style>'+
   '.tv-table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e8eaf0;border-radius:12px;overflow:hidden;table-layout:fixed}'+
   '.tv-table td,.tv-table th{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'+
   '.tv-grp td{background:#f3f4f8;font-size:10.5px;letter-spacing:.5px;text-transform:uppercase;font-weight:800;padding:7px 13px;color:#e5484d}'+
-  '.tv-grp-pending td{color:#c9820a}.tv-grp-inprog td{color:#3b5bff}.tv-grp-done td{color:#2fa968}'+
+  '.tv-grp-pending td{color:#c9820a}.tv-grp-inprog td{color:#3b5bff}.tv-grp-done td,.tv-grp-ontime td{color:#2fa968}.tv-grp-late td{color:#b4530a}'+
   '.tv-table thead th{text-align:left;font-size:10.5px;letter-spacing:.5px;text-transform:uppercase;color:#9398a4;font-weight:700;padding:9px 13px;background:#fafbfc;border-bottom:1px solid #e8eaf0}'+
   '.tv-table tbody td{padding:10px 13px;border-bottom:1px solid #f1f2f6;font-size:13px;vertical-align:middle}'+
   '.tv-table tbody tr{cursor:pointer}.tv-table tbody tr:hover{background:#f6f8fc}'+
   '.tv-st{font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:6px;white-space:nowrap}'+
-  '.tv-st.overdue{background:#fdecee;color:#e5484d}.tv-st.pending{background:#fff4e0;color:#c9820a}.tv-st.inprog{background:#eef1ff;color:#3b5bff}.tv-st.done{background:#e8f6ee;color:#2fa968}'+
+  '.tv-st.overdue{background:#fdecee;color:#e5484d}.tv-st.pending{background:#fff4e0;color:#c9820a}.tv-st.inprog{background:#eef1ff;color:#3b5bff}.tv-st.done,.tv-st.ontime{background:#e8f6ee;color:#2fa968}.tv-st.late{background:#fbe8d8;color:#b4530a}'+
   '</style>'; }
 /* Anchor date a task falls on for range filtering: completed→done date, else due, else created. */
 function mtAnchor(t){ if(t.status==='Completed') return t.completedTimestamp||t.createdTimestamp; return t.dueDate||t.createdTimestamp; }
@@ -8408,7 +8437,7 @@ function mailsStyle(){ return '<style>'
 +'.mw2-move{display:inline-flex;gap:6px;align-items:center}'
 +'.mw-sel{border:1px solid var(--border,#eceef3);border-radius:8px;padding:7px 10px;font:inherit;font-weight:600;color:var(--text,#14151a);background:var(--bg-card,#fff)}'
 +'</style>'; }
-function startMailsListener(){ try{ if(FBLive._mailsOn) return; if(!window.firebase||!firebase.firestore) return; FBLive._mailsOn=true; firebase.firestore().collection('mails').onSnapshot(function(qs){ var a=[]; var boxes={}; qs.forEach(function(d){ var m=d.data(); if(!m.id) m.id=d.id; a.push(m); if(m.mailbox){ boxes[String(m.mailbox)]=(m.mailboxName||m.mailbox); } }); App._mails=a; var bl=Object.keys(boxes).map(function(k){ return {id:k, name:boxes[k]}; }); bl.sort(function(x,y){ return String(x.id).localeCompare(String(y.id)); }); App._mailboxes=bl; if(App._mailbox!=='all' && !boxes[App._mailbox]) App._mailbox='all'; if(App.view==='mails'){ try{ renderMails(); }catch(e){} } }, function(){}); }catch(e){} }
+function startMailsListener(){ try{ if(FBLive._mailsOn) return; if(!window.firebase||!firebase.firestore) return; FBLive._mailsOn=true; firebase.firestore().collection('mails').where('date','>=',(new Date(Date.now()-45*86400000)).toISOString()).onSnapshot(function(qs){ var a=[]; var boxes={}; qs.forEach(function(d){ var m=d.data(); if(!m.id) m.id=d.id; a.push(m); if(m.mailbox){ boxes[String(m.mailbox)]=(m.mailboxName||m.mailbox); } }); App._mails=a; var bl=Object.keys(boxes).map(function(k){ return {id:k, name:boxes[k]}; }); bl.sort(function(x,y){ return String(x.id).localeCompare(String(y.id)); }); App._mailboxes=bl; if(App._mailbox!=='all' && !boxes[App._mailbox]) App._mailbox='all'; if(App.view==='mails'){ try{ renderMails(); }catch(e){} } }, function(){}); }catch(e){} }
 function applyMaintenance(){
   var bar=document.getElementById('maint-banner'); if(!bar) return;
   if(App._maintenance===true){
@@ -8519,14 +8548,15 @@ function renderMyTasks(){
      '<button class="tv-tg'+(LAY==='cards'?' on':'')+'" data-action="task-layout" data-v="cards">▭ Cards</button>'+
      '<button class="tv-tg'+(LAY==='classic'?' on':'')+'" data-action="task-layout" data-v="classic">☰ Classic</button>'+
      '</div></div>';
-  var glabel={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed'};
+  var glabel=TV_LBL;
   var _tvCardGroup=function(items){ var cls=(LAY==='cards')?'tv-cards':'mt-list'; var x='<div class="'+cls+'">'; items.forEach(function(t){ x+=(LAY==='cards')?myTaskCardNew(t):myTaskRow(t); }); return x+'</div>'; };
-  var _tvTable=function(items,grouped){ var x='<table class="tv-table"><colgroup><col style="width:26%"><col style="width:9%"><col style="width:12%"><col style="width:16%"><col style="width:25%"><col style="width:12%"></colgroup><thead><tr><th>Task</th><th>Priority</th><th>Owner</th><th>Due</th><th>Department</th><th>Status</th></tr></thead><tbody>'; if(grouped){ ['overdue','pending','inprog','done'].forEach(function(st){ var g=items.filter(function(t){ return myTaskState(t)===st; }); if(!g.length) return; x+='<tr class="tv-grp tv-grp-'+st+'"><td colspan="6">'+glabel[st]+' <span style="opacity:.65">('+g.length+')</span></td></tr>'; g.forEach(function(t){ x+=myTaskTRow(t); }); }); } else { items.forEach(function(t){ x+=myTaskTRow(t); }); } return x+'</tbody></table>'; };
+  var _tvTable=function(items,grouped){ var x='<table class="tv-table"><colgroup><col style="width:26%"><col style="width:9%"><col style="width:12%"><col style="width:16%"><col style="width:25%"><col style="width:12%"></colgroup><thead><tr><th>Task</th><th>Priority</th><th>Owner</th><th>Due</th><th>Department</th><th>Status</th></tr></thead><tbody>'; if(grouped){ TV_ORD.forEach(function(st){ var g=items.filter(function(t){ return taskBucket(t)===st; }); if(!g.length) return; x+='<tr class="tv-grp tv-grp-'+st+'"><td colspan="6">'+glabel[st]+' <span style="opacity:.65">('+g.length+')</span></td></tr>'; g.forEach(function(t){ x+=myTaskTRow(t); }); }); } else { items.forEach(function(t){ x+=myTaskTRow(t); }); } return x+'</tbody></table>'; };
+  var _grouped=(f==='all'||f==='done');
   if(!list.length){ h+='<div class="empty" style="padding:26px"><div class="empty-ico">🎉</div><div class="empty-t">Nothing here</div><div class="empty-s">No tasks match this range &amp; filter.</div></div>'; }
-  else if(LAY==='table'){ h+=_tvTable(list, f==='all'); }
-  else if(f==='all'){
-    ['overdue','pending','inprog','done'].forEach(function(st){
-      var g=list.filter(function(t){ return myTaskState(t)===st; });
+  else if(LAY==='table'){ h+=_tvTable(list, _grouped); }
+  else if(_grouped){
+    TV_ORD.forEach(function(st){
+      var g=list.filter(function(t){ return taskBucket(t)===st; });
       if(!g.length) return;
       h+='<div class="mt-group-h mt-gh-'+st+'">'+glabel[st]+' <span style="opacity:.7">('+g.length+')</span></div>'+_tvCardGroup(g);
     });
@@ -8565,17 +8595,19 @@ function renderPerformance(){
 function paintPerformance(staff){
   var c=document.getElementById('content'); if(!c) return;
   var tasks=App._allTasks||[]; var now=Date.now();
-  var avgById={}, cntById={}, clientLoad={}, deptLoad={}, totOnTime=0, totOverdue=0, totCompleted=0;
+  var avgById={}, cntById={}, clientLoad={}, deptLoad={}, totOnTime=0, totLate=0, totOverdue=0, totCompleted=0;
   tasks.forEach(function(t){
     clientLoad[t.clientName||'—']=(clientLoad[t.clientName||'—']||0)+1;
     deptLoad[t.department||'—']=(deptLoad[t.department||'—']||0)+1;
     if(t.status==='Completed'){ totCompleted++;
       if(t.createdTimestamp&&t.completedTimestamp){ var ms=new Date(t.completedTimestamp)-new Date(t.createdTimestamp); if(ms>=0){ avgById[t.ownerId]=(avgById[t.ownerId]||0)+ms; cntById[t.ownerId]=(cntById[t.ownerId]||0)+1; } }
-      if(t.dueDate&&t.completedTimestamp && new Date(t.completedTimestamp)<=new Date(t.dueDate)) totOnTime++;
+      if(t.dueDate&&t.completedTimestamp){ var _dm=taskDueMs(t); if(_dm!=null&&new Date(t.completedTimestamp).getTime()<=_dm) totOnTime++; else totLate++; }
     } else if(t.dueDate && new Date(t.dueDate).getTime()<now && t.status!=='Completed'){ totOverdue++; }
   });
   var rows=staff.slice().map(function(s){ s._score=Math.round(scoreOf(s)); s._otRate=s.completed?Math.round(s.onTime/s.completed*100):0; s._avg=cntById[s.userId]?(avgById[s.userId]/cntById[s.userId]):0; return s; }).sort(function(a,b){return b._score-a._score;});
-  var _idle=rows.filter(function(s){return s._score<=0;}); rows=rows.filter(function(s){return s._score>0;});
+  // Ranked = anyone who has actually completed work or is carrying overdue (even if their
+  // score is negative from late delivery). Idle = did literally nothing.
+  var _idle=rows.filter(function(s){return (s.completed||0)<=0 && (s.overdue||0)<=0;}); rows=rows.filter(function(s){return (s.completed||0)>0 || (s.overdue||0)>0;});
   var maxS=Math.max(1, rows.reduce(function(m,s){return Math.max(m,s._score);},0));
   var h='<div class="cat-head"><div class="cat-title">📈 Performance</div><div class="cat-sub">Team ranking, delivery quality & workload — live</div></div>';
   // 1 — LEADERBOARD
@@ -8585,7 +8617,7 @@ function paintPerformance(staff){
   }
   h+='<div class="lb-list">';
   rows.forEach(function(s,i){ var medal=i===0?'🥇':(i===1?'🥈':(i===2?'🥉':'<span class="lb-rank">'+(i+1)+'</span>')); var band=i<Math.ceil(rows.length/3)?'good':(i>=Math.floor(rows.length*2/3)?'low':'mid'); var recent=s.lastActive&&(Date.now()-new Date(s.lastActive).getTime())<3*86400000;
-    h+='<div class="lb-card '+band+'"><div class="lb-medal">'+medal+'</div><div class="lb-main"><div class="lb-name">'+esc(s.name)+' <span class="lb-role">'+esc(s.role)+'</span>'+(recent?'<span class="lb-live">● active</span>':'')+'</div><div class="lb-bar"><span style="width:'+Math.round(s._score/maxS*100)+'%"></span></div><div class="lb-metrics"><span>✅ '+s.completed+' done</span><span>⏱ '+s._otRate+'% on-time</span><span>⚡ '+(s._avg?('avg '+fmtDur(s._avg)):'—')+'</span>'+(s.overdue?'<span class="lb-over">🚩 '+s.overdue+' overdue</span>':'')+'</div></div><div class="lb-score">'+s._score+'<small>pts</small></div></div>';
+    h+='<div class="lb-card '+band+'"><div class="lb-medal">'+medal+'</div><div class="lb-main"><div class="lb-name">'+esc(s.name)+' <span class="lb-role">'+esc(s.role)+'</span>'+(recent?'<span class="lb-live">● active</span>':'')+'</div><div class="lb-bar"><span style="width:'+Math.max(0,Math.round(s._score/maxS*100))+'%"></span></div><div class="lb-metrics"><span>✅ '+s.completed+' done</span><span>⏱ '+s._otRate+'% on-time</span>'+((s.late||0)?'<span class="lb-late">⌛ '+s.late+' late</span>':'')+'<span>⚡ '+(s._avg?('avg '+fmtDur(s._avg)):'—')+'</span>'+(s.overdue?'<span class="lb-over">🚩 '+s.overdue+' overdue</span>':'')+'</div></div><div class="lb-score">'+s._score+'<small>pts</small></div></div>';
   });
   h+='</div>';
   if(!rows.length) h+='<div class="perf-idle-h" style="margin-top:0">No completed tasks yet — the leaderboard ranks by work done.</div>';
@@ -8598,13 +8630,14 @@ function paintPerformance(staff){
   h+='<div class="stats">';
   h+='<div class="stat st-done"><div class="stat-v">'+totCompleted+'</div><div class="stat-l">Completed</div></div>';
   h+='<div class="stat st-total"><div class="stat-v">'+otPct+'%</div><div class="stat-l">On-time</div></div>';
+  h+='<div class="stat" style="background:#fbe8d8"><div class="stat-v" style="color:#b4530a">'+totLate+'</div><div class="stat-l">Done late</div></div>';
   h+='<div class="stat st-over"><div class="stat-v">'+totOverdue+'</div><div class="stat-l">Overdue now</div></div>';
   h+='<div class="stat st-pending"><div class="stat-v" style="font-size:.95rem;line-height:1.3">'+(fastest?esc(fastest.name.split(' ')[0]):'—')+'</div><div class="stat-l">Fastest closer</div></div>';
   h+='</div>';
   h+='<div class="an-card"><div class="an-h">Who delivers — on-time %, speed & overdue</div>';
   if(!rows.length) h+='<div class="an-empty">No staff data yet.</div>';
   rows.forEach(function(s){
-    h+='<div class="perf-row"><div class="perf-name">'+esc(s.name)+(String(slowest&&slowest.userId)===String(s.userId)&&rows.length>1&&s._avg?' <span class="perf-tag slow">🐢 slowest</span>':'')+(String(fastest&&fastest.userId)===String(s.userId)&&s._avg?' <span class="perf-tag fast">⚡ fastest</span>':'')+'</div><div class="perf-ot"><span style="width:'+s._otRate+'%"></span></div><div class="perf-nums"><b>'+s._otRate+'%</b> on-time <span class="mt-sep">·</span> '+s.completed+' done <span class="mt-sep">·</span> ⚡'+(s._avg?fmtDur(s._avg):'—')+(s.overdue?' <span class="lb-over">🚩'+s.overdue+'</span>':'')+'</div></div>';
+    h+='<div class="perf-row"><div class="perf-name">'+esc(s.name)+(String(slowest&&slowest.userId)===String(s.userId)&&rows.length>1&&s._avg?' <span class="perf-tag slow">🐢 slowest</span>':'')+(String(fastest&&fastest.userId)===String(s.userId)&&s._avg?' <span class="perf-tag fast">⚡ fastest</span>':'')+'</div><div class="perf-ot"><span style="width:'+s._otRate+'%"></span></div><div class="perf-nums"><b>'+s._otRate+'%</b> on-time <span class="mt-sep">·</span> '+s.completed+' done'+((s.late||0)?' <span class="mt-sep">·</span> <span style="color:#b4530a;font-weight:700">⌛'+s.late+' late</span>':'')+' <span class="mt-sep">·</span> ⚡'+(s._avg?fmtDur(s._avg):'—')+(s.overdue?' <span class="lb-over">🚩'+s.overdue+'</span>':'')+'</div></div>';
   });
   h+='</div>';
   h+='<div class="an-card"><div class="an-h">📈 Completed — last 7 days</div>'+svgBarChart(completedPerDay(tasks), '#0fb47f')+'</div>';
@@ -8626,16 +8659,21 @@ function renderLeaderboard(){
   apiCall('teamStats',{}).then(function(res){ if(res&&res.ok){ App._lbCache=res.staff||[]; if(App.view==='leaderboard') paintLeaderboard(App._lbCache); } else showContentError_((res&&res.error)||'Could not load.'); }).catch(function(e){ if(!App._lbCache) showContentError_(e.message||'Could not load.'); });
 }
 function scoreOf(s){
-  // Rank is driven by COMPLETED work only — on-time finishes beat late ones. Assigning
-  // tasks to OTHERS earns nothing (delegation is not your own delivery); notes and recency are
-  // only tiny tiebreakers. No completed tasks => 0 pts, so an idle staffer or a pure delegator
-  // can never sit above someone who is actually finishing work.
-  var completed=s.completed||0, onTime=s.onTime||0;
-  var work = onTime*5 + Math.max(0, completed-onTime)*2;
-  if(work<=0) return 0;
-  // Notes + recency only nudge the ordering AMONG people who have done work (tiebreakers).
+  // Rank is driven by COMPLETED work, weighted by QUALITY of delivery:
+  //   • On-time finish  = +5  (the thing we actually want)
+  //   • No-deadline job = +2  (real work, but nothing to beat — never penalised)
+  //   • Late finish     = +1 for the work, then −3 penalty  => net −2 (it still slipped)
+  //   • Open & overdue  = −2 each (sitting past its deadline, not done)
+  // So a person who finishes everything on time towers over one who finishes everything late,
+  // and a late-heavy staffer can even go NEGATIVE — late delivery must hurt, not merely rank lower.
+  // Assigning tasks to OTHERS earns nothing. Notes + recency are tiny tiebreakers only.
+  var onTime=s.onTime||0, late=s.late||0, nodue=s.nodue||0, overdue=s.overdue||0;
+  var completed=s.completed||0;
+  if(completed<=0 && overdue<=0) return 0;          // did literally nothing → not ranked
+  var work    = onTime*5 + nodue*2 + late*1;
+  var penalty = late*3 + overdue*2;
   var rec=0; if(s.lastActive){ var days=(Date.now()-new Date(s.lastActive).getTime())/86400000; rec = days<=1?1.5:(days<=3?0.8:0); }
-  return work + (s.notes||0)*0.3 + rec;
+  return work - penalty + (s.notes||0)*0.3 + rec;
 }
 function paintLeaderboard(staff){
   var c=document.getElementById('content'); if(!c) return;
@@ -8652,8 +8690,8 @@ function paintLeaderboard(staff){
     var recent = s.lastActive && (Date.now()-new Date(s.lastActive).getTime())<3*86400000;
     h+='<div class="lb-card '+band+'"><div class="lb-medal">'+medal+'</div>'+
        '<div class="lb-main"><div class="lb-name">'+esc(s.name)+' <span class="lb-role">'+esc(s.role)+'</span>'+(recent?'<span class="lb-live">● active</span>':'')+'</div>'+
-       '<div class="lb-bar"><span style="width:'+Math.round(s._score/maxS*100)+'%"></span></div>'+
-       '<div class="lb-metrics"><span>✅ '+s.completed+' done</span><span>⏱ '+s._otRate+'% on-time</span><span>📤 '+s.assigned+' assigned</span><span>🗒️ '+s.notes+' notes</span>'+(s.overdue?'<span class="lb-over">🚩 '+s.overdue+' overdue</span>':'')+'</div></div>'+
+       '<div class="lb-bar"><span style="width:'+Math.max(0,Math.round(s._score/maxS*100))+'%"></span></div>'+
+       '<div class="lb-metrics"><span>✅ '+s.completed+' done</span><span>⏱ '+s._otRate+'% on-time</span>'+((s.late||0)?'<span class="lb-late">⌛ '+s.late+' late</span>':'')+'<span>📤 '+s.assigned+' assigned</span><span>🗒️ '+s.notes+' notes</span>'+(s.overdue?'<span class="lb-over">🚩 '+s.overdue+' overdue</span>':'')+'</div></div>'+
        '<div class="lb-score">'+s._score+'<small>pts</small></div></div>';
   });
   h+='</div>';
@@ -8845,6 +8883,26 @@ function renderTeam(){
   }).catch(function(e){ if(!App._teamCache) showContentError_(e.message||'Could not load team.'); });
 }
 
+function openDeleteMember(staffId,name){
+  var others=(App._members||App.members||[]).filter(function(m){ return m.active!==false && String(m.userId)!==String(staffId); });
+  if(!others.length){ toast('Add or activate another member first — there is no one to hand tasks over to.','warn'); return; }
+  var tc=App._adminTaskCache||{}; var active=0; Object.keys(tc).forEach(function(k){ var t=tc[k]; if(t && t.status!=='Completed' && !t.deleted) active++; });
+  var opts=others.map(function(m){ return '<option value="'+esc(m.userId)+'">'+esc(m.name)+(m.role&&m.role!=='Staff'?(' · '+esc(m.role)):'')+'</option>'; }).join('');
+  var hv = active>0 ? ('<div style="margin:14px 0 7px;font-weight:650">'+active+' pending/overdue task'+(active!==1?'s':'')+' → hand over to:</div><select id="dm-handover" style="width:100%;height:38px;border:1px solid #e8eaf0;border-radius:9px;padding:0 10px;font-size:14px;background:#fff">'+opts+'</select>') : '<div style="margin:14px 0;color:#8a8f9c">No pending tasks to hand over.</div>';
+  var html='<div style="position:fixed;inset:0;background:rgba(20,22,35,.45);z-index:9999;display:flex;align-items:center;justify-content:center" data-action="dm-close"><div style="background:#fff;border-radius:16px;max-width:440px;width:92%;overflow:hidden" onclick="event.stopPropagation()"><div style="padding:16px 20px;border-bottom:1px solid #e8eaf0;display:flex;align-items:center;gap:10px"><div style="font-weight:800;font-size:16px">Delete '+esc(name)+'</div><button style="margin-left:auto;width:30px;height:30px;border:1px solid #e8eaf0;background:#fff;border-radius:8px;cursor:pointer;font-size:16px;color:#6b7280" data-action="dm-close">✕</button></div><div style="padding:18px 20px"><div style="color:#4a4f57;line-height:1.55;font-size:13.5px">'+esc(name)+' will be removed from the tool and will no longer appear in any task or lead assign list. Tasks they assigned to others are kept. Completed history stays intact.</div>'+hv+'</div><div style="padding:14px 20px;border-top:1px solid #e8eaf0;display:flex;gap:8px;justify-content:flex-end"><button style="height:36px;padding:0 14px;border:1px solid #e8eaf0;background:#fff;border-radius:9px;font-weight:650;cursor:pointer" data-action="dm-close">Cancel</button><button style="height:36px;padding:0 14px;border:none;background:#e5484d;color:#fff;border-radius:9px;font-weight:650;cursor:pointer" data-action="dm-confirm" data-id="'+esc(staffId)+'" data-name="'+esc(name)+'">Delete member</button></div></div></div>';
+  var d=document.createElement('div'); d.id='dm-root'; d.innerHTML=html; document.body.appendChild(d);
+}
+function closeDeleteMember(){ var r=document.getElementById('dm-root'); if(r) r.remove(); }
+function confirmDeleteMember(staffId,name){
+  var sel=document.getElementById('dm-handover'); var to=sel?sel.value:''; var toName='';
+  if(to){ var m=(App._members||App.members||[]).find(function(x){return String(x.userId)===String(to);}); toName=m?m.name:''; }
+  var btn=document.querySelector('[data-action="dm-confirm"]'); if(btn){ btn.disabled=true; btn.textContent='Removing…'; }
+  apiCall('deleteMember',{userId:staffId, name:name, handoverTo:to, handoverName:toName}).then(function(res){
+    closeDeleteMember();
+    if(res&&res.ok){ toast('✓ '+name+' removed'+(res.moved?(' · '+res.moved+' task'+(res.moved!==1?'s':'')+' handed to '+toName):''),'success'); App._teamCache=null; App._staffView=null; App.view='team'; try{ renderTeam(); }catch(e){} }
+    else toast((res&&res.error)||'Could not remove member.','error');
+  }).catch(function(e){ closeDeleteMember(); toast((e&&e.message)||'Could not remove member.','error'); });
+}
 function openStaff(staffId,name){
   App.view='staff'; App._staffView={id:staffId,name:name}; buildSidebar();
   App._staffCache=App._staffCache||{};
@@ -8884,6 +8942,7 @@ function openStaff(staffId,name){
       h+='<div class="set-field"><div><div class="set-k">🔄 Role switch</div><div class="set-sub">Bring another staffer’s <b>active</b> tasks onto '+esc(name)+'’s plate (move or copy, edit each first). Also gives '+esc(name)+' their department access. Completed tasks stay with whoever finished them.</div></div><button class="btn btn-primary btn-sm" data-action="role-switch" data-id="'+esc(staffId)+'" data-name="'+esc(name)+'">Switch tasks here</button></div>';
       h+='<div class="set-field"><div><div class="set-k" style="color:var(--danger)">Reset this member’s data</div><div class="set-sub">Clears '+esc(name)+'’s tasks, Slate notes &amp; leads — their profile starts blank. Tasks they assigned to others stay with those people; shared leads stay (member just removed). Cleared tasks move to everyone’s Deleted tab. Cannot be undone.</div></div><button class="btn btn-danger btn-sm" data-action="reset-member" data-id="'+esc(staffId)+'" data-name="'+esc(name)+'">Reset</button></div>';
       h+='<div class="set-field"><div><div class="set-k" style="color:var(--danger)">Delete ALL of '+esc(name)+'’s tasks</div><div class="set-sub">Permanently removes <b>every</b> task on '+esc(name)+'’s plate — including ones others assigned to them (so the assigner loses it too). Cannot be undone.</div></div><button class="btn btn-danger btn-sm" data-action="admin-del-all-tasks" data-id="'+esc(staffId)+'" data-name="'+esc(name)+'">Delete all</button></div>';
+      h+='<div class="set-field"><div><div class="set-k" style="color:var(--danger)">🗑 Delete member</div><div class="set-sub">Remove '+esc(name)+' from the tool entirely — they disappear from every task &amp; lead assign list. Their pending/overdue tasks are handed over to someone you choose; tasks they assigned to others are kept; completed history is preserved.</div></div><button class="btn btn-danger btn-sm" data-action="delete-member" data-id="'+esc(staffId)+'" data-name="'+esc(name)+'">Delete member</button></div>';
       }
       h+='</div>';
     }
@@ -10969,6 +11028,9 @@ document.addEventListener('click', function(e){
     case 'toggle-my-reckoner': toggleMyReckoner(el.getAttribute('data-on')); break;
     case 'role-switch': openRoleSwitch(el.getAttribute('data-id'), el.getAttribute('data-name')); break;
     case 'handover-task': openHandover(el.getAttribute('data-uid')); break;
+    case 'delete-member': openDeleteMember(el.getAttribute('data-id'), el.getAttribute('data-name')); break;
+    case 'dm-close': closeDeleteMember(); break;
+    case 'dm-confirm': confirmDeleteMember(el.getAttribute('data-id'), el.getAttribute('data-name')); break;
     case 'reassign-close': closeReassign(); break;
     case 'ra-pick-source': raPickSource(el.getAttribute('data-id'), el.getAttribute('data-name')); break;
     case 'ra-pick-target': raPickTarget(el.getAttribute('data-id'), el.getAttribute('data-name')); break;
