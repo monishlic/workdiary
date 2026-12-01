@@ -615,7 +615,7 @@ button,input,select,textarea,optgroup{font-family:inherit}
 .cal-donecard .card{border-left:3px solid var(--success);background:var(--success-bg)}
 /* My Tasks view */
 .mt-filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
-.mt-chip{border:1px solid var(--border);background:var(--bg-card);border-radius:999px;padding:7px 13px;font:inherit;font-size:.82rem;font-weight:700;color:var(--text-sec);cursor:pointer;display:flex;align-items:center;gap:7px}
+.mt-chip{flex:1 1 0;min-width:0;white-space:nowrap;justify-content:center;border:1px solid var(--border);background:var(--bg-card);border-radius:999px;padding:8px 13px;font:inherit;font-size:.82rem;font-weight:700;color:var(--text-sec);cursor:pointer;display:flex;align-items:center;gap:7px}
 .mt-chip .mt-c{background:rgba(120,110,175,.14);border-radius:999px;padding:0 7px;font-size:.72rem;font-weight:800}
 .mt-chip.on{color:#fff}
 .mt-chip-all.on{background:var(--accent);border-color:transparent}
@@ -1700,6 +1700,17 @@ h1,h2,h3,.cat-title,.dash-hero h2,.hero-eyebrow,.sb-brand,.id-name,.avpick-hero 
 .dsub.bad.on{ background:#fdece3; box-shadow:0 1px 3px rgba(180,83,10,.2); }
 .dsub.ok.on{ background:#e8f6ee; box-shadow:0 1px 3px rgba(47,169,104,.2); }
 .dsub.both.on{ background:#fff; color:#1b1d26; box-shadow:0 1px 3px rgba(20,20,40,.14); }
+.dsplit{ display:grid; grid-template-columns:1fr 1fr; gap:16px; align-items:start; }
+.dsplit-col{ min-width:0; }
+.dsplit-h{ font-size:.72rem; font-weight:800; text-transform:uppercase; letter-spacing:.5px; padding:8px 12px; border-radius:9px; margin-bottom:11px; display:flex; align-items:center; gap:8px; position:sticky; top:0; }
+.dsplit-h .dsplit-c{ font-size:11px; background:rgba(0,0,0,.1); border-radius:999px; padding:1px 8px; font-weight:800; margin-left:2px; }
+.dsplit-h.bad{ background:#fdece3; color:#b4530a; }
+.dsplit-h.ok{ background:#e8f6ee; color:#2fa968; }
+.dsplit-cards{ display:flex; flex-direction:column; gap:11px; }
+.dsplit-col .task-list{ display:flex; flex-direction:column; gap:10px; }
+.dsplit-col .tv-table{ width:100%; }
+.dsplit-empty{ color:#9aa0ab; font-size:.85rem; padding:16px; text-align:center; border:1px dashed #e2e5ec; border-radius:10px; }
+@media(max-width:820px){ .dsplit{ grid-template-columns:1fr; gap:10px; } }
 .tp-pri.pri-high{ background:var(--danger-bg); color:var(--danger-dark); } .tp-pri.pri-medium{ background:var(--warning-bg); color:var(--warning-dark); } .tp-pri.pri-low{ background:var(--success-bg); color:var(--success-dark); }
 .tp-by{ background:rgba(20,21,26,.06); }
 .tp-from{ background:rgba(124,92,255,.12); color:#6b46e0; }
@@ -7731,7 +7742,8 @@ function renderList(){
     h+=doneSubBar(_ot.length,_lt.length);
     var _csub=doneSub();
     if(_csub==='both'){
-      [['⚠ Delayed','#b4530a',_lt],['✓ On time','#2fa968',_ot]].forEach(function(p){ if(!p[2].length)return; h+='<div class="sec-title" style="color:'+p[1]+';margin-top:12px">'+p[0]+' <span style="opacity:.7">('+p[2].length+')</span></div><div class="task-list">'; p[2].forEach(function(t){ h+=taskCard(t,true,true); }); h+='</div>'; });
+      var _lcol=function(items){ if(!items.length) return ''; var b='<div class="task-list">'; items.forEach(function(t){ b+=taskCard(t,true,true); }); return b+'</div>'; };
+      h+=doneSplit(_lt.length,_ot.length,_lcol(_lt),_lcol(_ot));
     } else {
       var _sel=(_csub==='late')?_lt:_ot;
       h+='<div class="task-list">';
@@ -8193,6 +8205,8 @@ function setTaskLayout(v){ App._taskLayout=v; try{ localStorage.setItem('edTaskL
 function doneSub(){ return App._doneSub||'ontime'; }
 function setDoneSub(v){ App._doneSub=v; var vw=App.view; if(vw==='assigned') renderAssignedByMe(); else if(vw==='looped') renderLooped(); else if(vw==='teamtasks') renderTaskTeams(); else if(vw==='list') renderList(); else renderMyTasks(); }
 function doneSubBar(on,lt){ var s=doneSub(); return '<div class="dsub-wrap"><div class="dsub-sum">Completed — <b style="color:#b4530a">'+lt+'</b> delayed · <b style="color:#2fa968">'+on+'</b> on time</div><div class="dsub-tabs"><button class="dsub bad'+(s==='late'?' on':'')+'" data-action="done-sub" data-v="late">⚠ Delayed <span class="dsub-c">'+lt+'</span></button><button class="dsub both'+(s==='both'?' on':'')+'" data-action="done-sub" data-v="both">⇆ Both</button><button class="dsub ok'+(s==='ontime'?' on':'')+'" data-action="done-sub" data-v="ontime">✓ On time <span class="dsub-c">'+on+'</span></button></div></div>'; }
+/* "Both" = side-by-side split: Delayed column (left) and On time column (right). */
+function doneSplit(lt,on,delBody,okBody){ return '<div class="dsplit"><div class="dsplit-col"><div class="dsplit-h bad">⚠ Delayed <span class="dsplit-c">'+lt+'</span></div>'+(delBody||'<div class="dsplit-empty">None</div>')+'</div><div class="dsplit-col"><div class="dsplit-h ok">✓ On time <span class="dsplit-c">'+on+'</span></div>'+(okBody||'<div class="dsplit-empty">None</div>')+'</div></div>'; }
 function tvLay(){ if(!App._taskLayout){ try{ App._taskLayout=localStorage.getItem('edTaskLayout')||'cards'; }catch(e){ App._taskLayout='cards'; } } return App._taskLayout; }
 function tvToolbar(){ var L=tvLay(); return '<div class="tv-toolbar"><div class="tv-toggle">'+
   '<button class="tv-tg'+(L==='table'?' on':'')+'" data-action="task-layout" data-v="table">\u25a6 Table</button>'+
@@ -8203,11 +8217,7 @@ function tvCardG(t,action,who){ var st=myTaskState(t); var lbl={overdue:'Overdue
 function tvTRowG(t,action,who){ var st=myTaskState(t); var lbl={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed'}[st]; var idAttr=(action==='open-shared')?('data-uid="'+esc(t.uid)+'"'):('data-id="'+esc(t.taskId)+'"'); return '<tr data-action="'+action+'" '+idAttr+'><td style="font-weight:650">'+esc(t.title||t.clientName||'Task')+'</td><td>'+prioTag(t.priority)+'</td><td style="color:#5a5f6b">'+esc(who)+'</td><td style="color:#8a8f9c">'+esc(t.dueDate?fmtDateTime(t.dueDate):'\u2014')+'</td><td style="color:#5a5f6b">'+esc(t.department)+' \u203a '+esc(t.category)+'</td><td>'+tvStPill(t)+'</td></tr>'; }
 function tvStatusBody(list,f,action,whoFn,classicFn){ var L=tvLay(); var gl=TV_LBL; var ord=TV_ORD; var grp=(f==='all');
   if(f==='done'){ var _on=list.filter(function(t){return !doneLate(t);}), _lt=list.filter(doneLate); var _bar=doneSubBar(_on.length,_lt.length); var _sub=doneSub();
-    if(_sub==='both'){ var _p=[['late',_lt],['ontime',_on]];
-      if(L==='table'){ var _r=''; _p.forEach(function(q){ if(!q[1].length)return; _r+='<tr class="tv-grp tv-grp-'+q[0]+'"><td colspan="6">'+gl[q[0]]+' <span style="opacity:.65">('+q[1].length+')</span></td></tr>'; q[1].forEach(function(t){ _r+=tvTRowG(t,action,whoFn(t)); }); }); return _bar+tvTableWrap(_r); }
-      if(L==='classic'){ var _x=''; _p.forEach(function(q){ if(!q[1].length)return; _x+='<div class="mt-group-h mt-gh-'+q[0]+'">'+gl[q[0]]+' <span style="opacity:.7">('+q[1].length+')</span></div><div class="mt-list">'; q[1].forEach(function(t){ _x+=classicFn(t); }); _x+='</div>'; }); return _bar+_x; }
-      var _c=''; _p.forEach(function(q){ if(!q[1].length)return; _c+='<div class="mt-group-h mt-gh-'+q[0]+'">'+gl[q[0]]+' <span style="opacity:.7">('+q[1].length+')</span></div><div class="tv-cards">'; q[1].forEach(function(t){ _c+=tvCardG(t,action,whoFn(t)); }); _c+='</div>'; }); return _bar+_c;
-    }
+    if(_sub==='both'){ var _col=function(items){ if(!items.length) return ''; if(L==='classic'){ var x='<div class="mt-list">'; items.forEach(function(t){ x+=classicFn(t); }); return x+'</div>'; } var c='<div class="dsplit-cards">'; items.forEach(function(t){ c+=tvCardG(t,action,whoFn(t)); }); return c+'</div>'; }; return _bar+doneSplit(_lt.length,_on.length,_col(_lt),_col(_on)); }
     var _sel=(_sub==='late')?_lt:_on; if(!_sel.length) return _bar+'<div class="empty" style="padding:18px"><div class="empty-t">'+(_sub==='late'?'Nothing delayed':'Nothing on time yet')+'</div></div>'; if(L==='table'){ var rr=''; _sel.forEach(function(t){ rr+=tvTRowG(t,action,whoFn(t)); }); return _bar+tvTableWrap(rr); } if(L==='classic'){ var xx='<div class="mt-list">'; _sel.forEach(function(t){ xx+=classicFn(t); }); return _bar+xx+'</div>'; } var cc='<div class="tv-cards">'; _sel.forEach(function(t){ cc+=tvCardG(t,action,whoFn(t)); }); return _bar+cc+'</div>'; }
   if(L==='table'){ var r=''; if(grp){ ord.forEach(function(st){ var g=list.filter(function(t){return taskBucket(t)===st;}); if(!g.length)return; r+='<tr class="tv-grp tv-grp-'+st+'"><td colspan="6">'+gl[st]+' <span style="opacity:.65">('+g.length+')</span></td></tr>'; g.forEach(function(t){ r+=tvTRowG(t,action,whoFn(t)); }); }); } else { list.forEach(function(t){ r+=tvTRowG(t,action,whoFn(t)); }); } return tvTableWrap(r); }
   if(L==='classic'){ var x=''; if(grp){ ord.forEach(function(st){ var g=list.filter(function(t){return taskBucket(t)===st;}); if(!g.length)return; x+='<div class="mt-group-h mt-gh-'+st+'">'+gl[st]+' <span style="opacity:.7">('+g.length+')</span></div><div class="mt-list">'; g.forEach(function(t){ x+=classicFn(t); }); x+='</div>'; }); } else { x+='<div class="mt-list">'; list.forEach(function(t){ x+=classicFn(t); }); x+='</div>'; } return x; }
@@ -8280,13 +8290,22 @@ function mtModeBar(active){
 }
 function renderLooped(){
   App.view='looped'; buildSidebar();
-  var list=(App._loopedTasks||[]).slice();
-  list.sort(function(a,b){ var ac=a.status==='Completed', bc=b.status==='Completed'; if(ac!==bc) return ac?1:-1; if(!ac){ var ad=a.dueDate?new Date(a.dueDate).getTime():Infinity, bd=b.dueDate?new Date(b.dueDate).getTime():Infinity; if(ad!==bd) return ad-bd; } return new Date(b.lastUpdatedTimestamp||b.createdTimestamp||0)-new Date(a.lastUpdatedTimestamp||a.createdTimestamp||0); });
-  var h=tvStyle()+'<div class="cat-head"><div class="cat-title">👁 In loop</div><div class="cat-sub">Tasks you are looped into across the team</div></div>';
+  var all=(App._loopedTasks||[]).slice();
+  all.sort(function(a,b){ var ac=a.status==='Completed', bc=b.status==='Completed'; if(ac!==bc) return ac?1:-1; if(!ac){ var ad=a.dueDate?new Date(a.dueDate).getTime():Infinity, bd=b.dueDate?new Date(b.dueDate).getTime():Infinity; if(ad!==bd) return ad-bd; } return new Date(b.lastUpdatedTimestamp||b.createdTimestamp||0)-new Date(a.lastUpdatedTimestamp||a.createdTimestamp||0); });
+  var f=App._loopFilter||'all';
+  var counts={all:all.length,overdue:0,pending:0,inprog:0,done:0};
+  all.forEach(function(t){ counts[myTaskState(t)]++; });
+  var list = f==='all'? all : all.filter(function(t){ return myTaskState(t)===f; });
+  var h=tvStyle()+'<div class="cat-head"><div class="cat-title">👁 In loop</div><div class="cat-sub">Tasks you are looped into \u2014 pending, overdue, on time and delayed</div></div>';
   h+=mtModeBar('looped');
-  h+=tvToolbar();
-  if(!list.length){ h+='<div class="empty" style="padding:26px"><div class="empty-ico">👁</div><div class="empty-t">Nothing in your loop yet</div><div class="empty-s">Tasks where you are added to the loop will appear here.</div></div>'; }
-  else { h+=tvFlatBody(list, 'open-task', function(t){ return 'by '+(t.assignedByName||t.ownerName||'\u2014'); }, myTaskRow); }
+  var _lwho=function(t){ return 'by '+(t.assignedByName||t.ownerName||'\u2014'); };
+  if(!all.length){ h+='<div class="empty" style="padding:26px"><div class="empty-ico">👁</div><div class="empty-t">Nothing in your loop yet</div><div class="empty-s">Tasks where you are added to the loop will appear here.</div></div>'; }
+  else {
+    h+=statusFilterBar(counts,f,'loop-filter');
+    h+=tvToolbar();
+    if(!list.length){ h+='<div class="empty" style="padding:26px"><div class="empty-t">Nothing here</div><div class="empty-s">No looped tasks match this filter.</div></div>'; }
+    else { h+=tvStatusBody(list, f, 'open-task', _lwho, myTaskRow); }
+  }
   document.getElementById('content').innerHTML=h;
 }
 function rebuildDeleted(){ var own=App._deletedOwn||[]; var seen={}; var out=own.slice(); own.forEach(function(t){ if(t&&t.uid) seen[t.uid]=1; }); (App._deletedAsg||[]).forEach(function(t){ if(t&&t.uid&&!seen[t.uid]) out.push(t); }); App._deletedTasks=out; if(App.view==='deleted') _rerenderSoon('deleted', renderDeleted, 300); }
@@ -8586,9 +8605,8 @@ function renderMyTasks(){
     h+=doneSubBar(_on.length,_lt.length);
     var _sub=doneSub();
     if(_sub==='both'){
-      var _pairs=[['late',_lt],['ontime',_on]];
-      if(LAY==='table'){ var _rb=''; _pairs.forEach(function(p){ if(!p[1].length)return; _rb+='<tr class="tv-grp tv-grp-'+p[0]+'"><td colspan="6">'+glabel[p[0]]+' <span style="opacity:.65">('+p[1].length+')</span></td></tr>'; p[1].forEach(function(t){ _rb+=myTaskTRow(t); }); }); h+='<table class="tv-table"><colgroup><col style="width:26%"><col style="width:9%"><col style="width:12%"><col style="width:16%"><col style="width:25%"><col style="width:12%"></colgroup><thead><tr><th>Task</th><th>Priority</th><th>Owner</th><th>Due</th><th>Department</th><th>Status</th></tr></thead><tbody>'+_rb+'</tbody></table>'; }
-      else { _pairs.forEach(function(p){ if(!p[1].length)return; h+='<div class="mt-group-h mt-gh-'+p[0]+'">'+glabel[p[0]]+' <span style="opacity:.7">('+p[1].length+')</span></div>'+_tvCardGroup(p[1]); }); }
+      var _col=function(items){ if(!items.length) return ''; if(LAY==='classic'){ var x='<div class="mt-list">'; items.forEach(function(t){ x+=myTaskRow(t); }); return x+'</div>'; } var c='<div class="dsplit-cards">'; items.forEach(function(t){ c+=myTaskCardNew(t); }); return c+'</div>'; };
+      h+=doneSplit(_lt.length,_on.length,_col(_lt),_col(_on));
     } else {
       var _sel=(_sub==='late')?_lt:_on;
       if(!_sel.length){ h+='<div class="empty" style="padding:22px"><div class="empty-ico">'+(_sub==='late'?'✅':'📂')+'</div><div class="empty-t">'+(_sub==='late'?'Nothing delayed':'Nothing on time yet')+'</div><div class="empty-s">'+(_sub==='late'?'No completed task in this range slipped past its deadline.':'Tasks finished on time will show here.')+'</div></div>'; }
@@ -8610,6 +8628,10 @@ function renderMyTasks(){
   document.getElementById('content').innerHTML=h;
 }
 function myTaskFilter(f){ App._myFilter=f; renderMyTasks(); }
+function setAsgFilter(f){ App._asgFilter=f; renderAssignedByMe(); }
+function setLoopFilter(f){ App._loopFilter=f; renderLooped(); }
+/* Shared status filter-tab bar (All / Overdue / Pending / In Progress / Completed). */
+function statusFilterBar(counts,f,action){ var h='<div class="mt-filters">'; [['all','All'],['overdue','Overdue'],['pending','Pending'],['inprog','In Progress'],['done','Completed']].forEach(function(c){ h+='<button class="mt-chip mt-chip-'+c[0]+(f===c[0]?' on':'')+'" data-action="'+action+'" data-f="'+c[0]+'">'+c[1]+'<span class="mt-c">'+counts[c[0]]+'</span></button>'; }); return h+'</div>'; }
 function myTaskRange(r){ App._myRange=r; if(r!=='custom'){ /* keep custom dates for later */ } renderMyTasks(); }
 function myTaskCustomApply(){ var fr=(document.getElementById('mt-from')||{}).value||''; var to=(document.getElementById('mt-to')||{}).value||''; if(!fr||!to){ toast('Pick both a start and end date.','error'); return; } if(fr>to){ var tmp=fr; fr=to; to=tmp; } App._myFrom=fr; App._myTo=to; App._myRange='custom'; renderMyTasks(); }
 function staskCustomApply(){ var fr=(document.getElementById('st-from')||{}).value||''; var to=(document.getElementById('st-to')||{}).value||''; if(!fr||!to){ toast('Pick both a start and end date.','error'); return; } if(fr>to){ var tmp=fr; fr=to; to=tmp; } App._stFrom=fr; App._stTo=to; App._stRange='custom'; renderTaskTeams(); }
@@ -9488,15 +9510,18 @@ function renderAssignedByMe(){
   App.view='assigned'; buildSidebar();
   var paint=function(tasks){
     App._sharedCache={}; tasks.forEach(function(t){ App._sharedCache[t.uid]=t; });
-    var pend=tasks.filter(function(t){return t.status!=='Completed';});
-    var done=tasks.filter(function(t){return t.status==='Completed';});
-    var h=tvStyle()+'<div class="cat-head"><div class="cat-title">✅ My Tasks</div><div class="cat-sub">Everything on your plate — and what you gave to others</div></div>';
+    var f=App._asgFilter||'all';
+    var counts={all:tasks.length,overdue:0,pending:0,inprog:0,done:0};
+    tasks.forEach(function(t){ counts[myTaskState(t)]++; });
+    var list = f==='all'? tasks : tasks.filter(function(t){ return myTaskState(t)===f; });
+    var h=tvStyle()+'<div class="cat-head"><div class="cat-title">📤 Assigned by me</div><div class="cat-sub">Tasks you handed to the team — outstanding, on time and delayed</div></div>';
     h+=mtModeBar('assigned');
     h+='<div class="cat-actions" style="margin-bottom:14px"><button class="add-btn" data-action="open-assign">'+plusIco()+'Assign a Task</button></div>';
+    h+=statusFilterBar(counts,f,'asg-filter');
     h+=tvToolbar();
     var _awho=function(t){ return 'To '+(t.ownerName||'\u2014'); };
-    var _asec=function(items,label){ var L=tvLay(); if(!items.length) return '<div class="mt-group-h">'+label+' (0)</div><div class="empty" style="padding:18px"><div class="empty-t">Nothing here</div></div>'; if(L==='classic'){ var x='<div class="sec-title">'+label+' ('+items.length+')</div><div class="task-list mt-grid">'; items.forEach(function(t){ x+=sharedCard(t); }); return x+'</div>'; } if(L==='table'){ var r=''; items.forEach(function(t){ r+=tvTRowG(t,'open-shared',_awho(t)); }); return '<div class="mt-group-h">'+label+' ('+items.length+')</div>'+tvTableWrap(r); } var c='<div class="mt-group-h">'+label+' ('+items.length+')</div><div class="tv-cards">'; items.forEach(function(t){ c+=tvCardG(t,'open-shared',_awho(t)); }); return c+'</div>'; };
-    h+=_asec(pend,'Outstanding')+'<div style="height:14px"></div>'+_asec(done,'Completed');
+    if(!list.length){ h+='<div class="empty" style="padding:26px"><div class="empty-ico">\ud83c\udf89</div><div class="empty-t">Nothing here</div><div class="empty-s">No assigned tasks match this filter.</div></div>'; }
+    else { h+=tvStatusBody(list, f, 'open-shared', _awho, sharedCard); }
     if(App.view==='assigned') document.getElementById('content').innerHTML=h;
   };
   // Instant paint from the last-known list, then refresh in the background.
@@ -11087,6 +11112,8 @@ document.addEventListener('click', function(e){
     case 'dept-del': deptDelete(el.getAttribute('data-name')); break;
     case 'merge-mf': nlMergeMF(); break;
     case 'mytask-filter': myTaskFilter(el.getAttribute('data-f')); break;
+    case 'asg-filter': setAsgFilter(el.getAttribute('data-f')); break;
+    case 'loop-filter': setLoopFilter(el.getAttribute('data-f')); break;
     case 'task-layout': setTaskLayout(el.getAttribute('data-v')); break;
     case 'done-sub': setDoneSub(el.getAttribute('data-v')); break;
     case 'lead-layout': setLeadLayout(el.getAttribute('data-v')); break;
