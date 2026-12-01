@@ -2898,6 +2898,7 @@ var FB = (function(){
               createdById:u.userId, createdByName:u.name, assignedById:u.userId, assignedByName:u.name, syncStatus:'SYNCED' };
             return col('tasks').doc(uid).set(task)
               .then(function(){ return addNotif(a.userId, u.name, u.name+' assigned you: '+(task.title||task.clientName)+' ('+task.category+')', uid, 'assignment'); })
+              .then(function(){ try{ Push.send(a.userId, 'New task from '+u.name, taskNotifBody(task), 'task-'+uid); }catch(e){} })
               .then(function(){ return logAudit('Assigned', uid, task.clientName, 'to '+a.name+' · '+task.department+' / '+task.category); })
               .then(function(){ try{ dueRemSync(uid, a.userId, a.name, task.loop, task.title, task.clientName, task.reminders); }catch(e){} return {ok:true, task:task}; });
           });
@@ -2944,7 +2945,9 @@ var FB = (function(){
               });
               if(!count) return {ok:true, count:0};
               return batch.commit().then(function(){
-                remJobs.forEach(function(j){ try{ dueRemSync(j.uid, j.ownerId, j.ownerName, j.loop, j.title, j.clientName, j.reminders); }catch(e){} }); var jobs=[ addNotif(targetId, admin.name, admin.name+(mode==='copy'?' copied ':' moved ')+count+' task'+(count!==1?'s':'')+' to you'+(fromName?(' from '+fromName):''), '', 'assignment'),
+                remJobs.forEach(function(j){ try{ dueRemSync(j.uid, j.ownerId, j.ownerName, j.loop, j.title, j.clientName, j.reminders); }catch(e){} });
+                try{ Push.send(targetId, admin.name+(mode==='copy'?' copied ':' moved ')+count+' task'+(count!==1?'s':'')+' to you', (fromName?('from '+fromName):'Open E-Diary to see them'), 'reassign-'+Date.now()); }catch(e){}
+                var jobs=[ addNotif(targetId, admin.name, admin.name+(mode==='copy'?' copied ':' moved ')+count+' task'+(count!==1?'s':'')+' to you'+(fromName?(' from '+fromName):''), '', 'assignment'),
                            logAudit(mode==='copy'?'Copied tasks':'Moved tasks', '', '', count+' task(s) to '+tgt.name+(fromName?(' from '+fromName):'')) ]; if(mode==='move'){ Object.keys(lostBy).forEach(function(oid){ if(oid && String(oid)!==String(targetId)) jobs.push(addNotif(oid, admin.name, admin.name+' moved "'+(lostBy[oid]||'a task')+'" to '+tgt.name, '', 'status')); }); }
                 if(b.swapDepts && b.sourceId){ jobs.push(applyDeptSwap_(String(b.sourceId), targetId, mode)); }
                 return Promise.all(jobs).then(function(){ return {ok:true, count:count}; });
@@ -2978,7 +2981,7 @@ var FB = (function(){
               if(moved){ patch.ownerId=newOwner.userId; patch.ownerName=newOwner.name; patch.reassignedFromId=String(t.ownerId); patch.reassignedFromName=t.ownerName||''; if(String(t.assignedById)===String(t.ownerId)){ patch.assignedById=me().userId; patch.assignedByName=me().name; } }
               return col('tasks').doc(String(b.uid)).set(patch,{merge:true})
                 .then(function(){
-                  if(moved){ return Promise.all([ addNotif(newOwner.userId, me().name, me().name+' assigned you: '+(b.clientName||t.clientName)+(t.category?(' ('+t.category+')'):''), t.uid, 'assignment'), (String(t.ownerId)!==String(me().userId)? addNotif(t.ownerId, me().name, me().name+' moved "'+(b.clientName||t.clientName)+'" to '+newOwner.name, t.uid, 'status') : null) ]); }
+                  if(moved){ try{ Push.send(newOwner.userId, 'New task from '+me().name, taskNotifBody({title:(b.title||t.title),clientName:(b.clientName||t.clientName),priority:(b.priority||t.priority),dueDate:(b.dueDate!==undefined?b.dueDate:t.dueDate),category:t.category}), 'reassign-'+t.uid); }catch(e){} return Promise.all([ addNotif(newOwner.userId, me().name, me().name+' assigned you: '+(b.clientName||t.clientName)+(t.category?(' ('+t.category+')'):''), t.uid, 'assignment'), (String(t.ownerId)!==String(me().userId)? addNotif(t.ownerId, me().name, me().name+' moved "'+(b.clientName||t.clientName)+'" to '+newOwner.name, t.uid, 'status') : null) ]); }
                   if(String(t.ownerId)!==String(me().userId)) return addNotif(t.ownerId, me().name, me().name+' updated: '+(b.clientName||t.clientName), t.uid, 'status');
                 })
                 .then(function(){ return logAudit(moved?'Reassigned task':'Edited shared task', t.uid, b.clientName||t.clientName, moved?('to '+newOwner.name+' from '+(t.ownerName||'')):''); })
@@ -6908,7 +6911,7 @@ function slateRestoreOpen(){
 }
 function slateRestoreClose(){ var d=document.getElementById('slate-restore-modal'); if(d) d.remove(); }
 function slateRestoreSnap(i){ var arr=App._slateSnaps||[]; var s=arr[Number(i)]; if(!s) return; var k=Slate.restoreSnapNotes(s.notes||[]); slateRestoreClose(); toast(k?('Restored '+k+' note(s).'):'Those notes are already on your board.', k?'success':'info'); if(App.view==='slate') renderSlate(); }
-function slateRestoreCloud(){ try{ if(!(window.firebase&&firebase.firestore&&App.identity)){ toast('Not connected.','error'); return; } firebase.firestore().collection('backups').doc('slate_'+String(App.identity.employeeId)).get().then(function(d){ if(!d.exists){ toast('No cloud backup found yet.','info'); return; } var k=Slate.restoreSnapNotes((d.data()||{}).notes||[]); slateRestoreClose(); toast(k?('Restored '+k+' note(s) from cloud.'):'Those notes are already on your board.', k?'success':'info'); if(App.view==='slate') renderSlate(); }).catch(function(){ toast('Could not read cloud backup.','error'); }); }catch(e){} }
+function slateRestoreCloud(){ try{ if(!(window.firebase&&firebase.firestore&&App.identity)){ toast('Not connected.','error'); return; } App._slateView=null; firebase.firestore().collection('backups').doc('slate_'+String(App.identity.employeeId)).get().then(function(d){ if(!d.exists){ toast('No cloud backup exists for this login. Use "Restore from file" with your downloaded backup instead.','warn'); return; } var notes=(d.data()||{}).notes||[]; var k=Slate.restoreSnapNotes(notes); slateRestoreClose(); toast(k?('Restored '+k+' note(s) from cloud.'):(notes.length?('Cloud backup holds '+notes.length+' note(s) — they are already on your board.'):'Cloud backup is empty.'), k?'success':'info'); if(App.view==='slate') renderSlate(); }).catch(function(){ toast('Could not read cloud backup.','error'); }); }catch(e){} }
 function renderSlate(){
   App.view='slate';
   if(!App._slateResizeHooked){ App._slateResizeHooked=true; }
@@ -9523,8 +9526,9 @@ function submitAssign(){
       var fails = results.slice(1).filter(function(r){ return !r||!r.ok; }).length;
       if(fails){ toast('“'+_lbl+'” — '+fails+' assignment(s) didn’t sync. Try again.','error'); }
       App._assignedCache=null; if(App.view==='assigned') renderAssignedByMe();
-      // Lock-screen push to each assignee (delivered even if their app is closed; queued if offline)
-      try{ others.forEach(function(to){ Push.send(to, 'New task from '+App.identity.employeeName, taskNotifBody(base), 'task-'+Date.now()); }); }catch(e){}
+      // Assignee pushes now fire inside assignTask (resilient: one failing assignment never blocks the others).
+      // Here we only check who can't receive a phone alert yet, so the assigner isn't left guessing.
+      try{ if(window.firebase && firebase.firestore){ var _noTok=[]; Promise.all(others.map(function(to){ return firebase.firestore().collection('users').doc(String(to)).get().then(function(d){ var tk=((d.exists?d.data():{})||{}).fcmTokens||[]; if(!tk.length) _noTok.push(nameOf(to)); }).catch(function(){}); })).then(function(){ if(_noTok.length) toast('Heads-up: '+_noTok.join(', ')+' '+(_noTok.length>1?'haven’t':'hasn’t')+' turned on notifications on any device — they’ll see it in-app but get no phone alert.','warn'); }); } }catch(e){}
       // Looped-in people get a light, time-bound heads-up (auto-dismisses; not action-required).
       try{ (base.loop||[]).forEach(function(lid){ var s=String(lid); if(s===meId || others.map(String).indexOf(s)>=0) return; Push.send(lid, App.identity.employeeName+' looped you in', taskNotifBody(base), 'loop-'+Date.now(), { close:6 }); }); }catch(e){}
     }).catch(function(e){ toast('“'+_lbl+'” didn’t fully sync: '+(e.message||'offline'),'error'); App._assignedCache=null; if(App.view==='assigned') renderAssignedByMe(); });
@@ -10864,7 +10868,19 @@ function edRestoreMine(){
     var mine=data&&data.mine; if(!mine || (!Array.isArray(mine.tasks)&&!Array.isArray(mine.notes)&&!Array.isArray(mine.leads))){ toast('That is not a personal E-Diary backup file.','error'); return; }
     openConfirm({ icon:'♻️', title:'Restore your work?', body:'This will add back your tasks, notes and leads from the file. Nothing already in your diary is deleted — matching items are updated. Continue?', okLabel:'Restore', okClass:'btn-primary', onOk:function(){
       toast('Restoring…','info');
-      apiCall('restoreMine',{ mine:mine }).then(function(r){ if(!r||!r.ok){ toast('Restore failed.','error'); return; } var c=r.counts||{}; toast('✓ Restored '+(c.tasks||0)+' tasks, '+(c.notes||0)+' notes, '+(c.leads||0)+' leads','success'); try{ Sync.full(); }catch(e){} setTimeout(function(){ try{ location.reload(); }catch(e){} }, 1200); }).catch(function(e){ toast((e&&e.message)||'Restore failed.','error'); });
+      // Inject notes straight into Slate FIRST (local, text-deduped) so they reappear immediately and
+      // can never be lost to a database round-trip or reload. Then push the full restore to the server.
+      var _fileNotes=Array.isArray(mine.notes)?mine.notes:[];
+      App._slateView=null;                                   // make sure we land on the real board, not a read-only view
+      var _added=0; try{ _added=Slate.restoreSnapNotes(_fileNotes); }catch(e){}
+      try{ if(App.view!=='slate'){ navigate('slate'); } else { renderSlate(); } }catch(e){}
+      apiCall('restoreMine',{ mine:mine }).then(function(r){
+        var c=(r&&r.counts)||{};
+        var noteMsg = _added>0 ? (_added+' notes added') : (_fileNotes.length ? (_fileNotes.length+' notes (already on board)') : '0 notes');
+        toast('✓ Restore: '+(c.tasks||0)+' tasks · '+noteMsg+' · '+(c.leads||0)+' leads','success');
+        try{ Sync.full(); }catch(e){} try{ Slate.flushUnsynced(); }catch(e){}
+        try{ buildSidebar(); if(App.view==='slate') renderSlate(); else refreshView(); }catch(e){}
+      }).catch(function(e){ toast('Saved to this device ('+_added+' notes). Will sync when online.','warn'); try{ Slate.flushUnsynced(); }catch(e){} });
     }});
   });
 }
