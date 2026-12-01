@@ -1691,13 +1691,15 @@ h1,h2,h3,.cat-title,.dash-hero h2,.hero-eyebrow,.sb-brand,.id-name,.avpick-hero 
 .tcard.st-pending .tp-due{ background:var(--warning-bg); color:var(--warning-dark); }
 .tp-doneon{ background:var(--success-bg); color:var(--success-dark); }
 .tp-donelate{ background:#fbe8d8; color:#b4530a; }
-.dsub-wrap{ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:2px 0 14px; }
-.dsub-sum{ font-size:.8rem; color:var(--text-muted); }
-.dsub-tabs{ display:inline-flex; background:#eceef3; border-radius:9px; padding:3px; }
-.dsub{ height:30px; padding:0 13px; border:none; background:transparent; border-radius:7px; font-size:12.5px; font-weight:650; color:#5a5f6b; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
-.dsub .dsub-c{ font-size:11px; background:rgba(0,0,0,.06); border-radius:999px; padding:1px 7px; font-weight:700; }
-.dsub.on.ok{ background:#fff; color:#2fa968; box-shadow:0 1px 3px rgba(20,20,40,.1); }
-.dsub.on.bad{ background:#fff; color:#b4530a; box-shadow:0 1px 3px rgba(20,20,40,.1); }
+.dsub-wrap{ display:flex; flex-direction:column; align-items:center; gap:9px; margin:6px 0 18px; }
+.dsub-sum{ font-size:.82rem; color:var(--text-muted); text-align:center; }
+.dsub-tabs{ display:inline-flex; background:#eceef3; border-radius:11px; padding:3px; }
+.dsub{ height:32px; padding:0 15px; border:none; background:transparent; border-radius:8px; font-size:12.5px; font-weight:680; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
+.dsub.bad{ color:#b4530a; } .dsub.ok{ color:#2fa968; } .dsub.both{ color:#5a5f6b; }
+.dsub .dsub-c{ font-size:11px; background:rgba(0,0,0,.07); border-radius:999px; padding:1px 7px; font-weight:700; }
+.dsub.bad.on{ background:#fdece3; box-shadow:0 1px 3px rgba(180,83,10,.2); }
+.dsub.ok.on{ background:#e8f6ee; box-shadow:0 1px 3px rgba(47,169,104,.2); }
+.dsub.both.on{ background:#fff; color:#1b1d26; box-shadow:0 1px 3px rgba(20,20,40,.14); }
 .tp-pri.pri-high{ background:var(--danger-bg); color:var(--danger-dark); } .tp-pri.pri-medium{ background:var(--warning-bg); color:var(--warning-dark); } .tp-pri.pri-low{ background:var(--success-bg); color:var(--success-dark); }
 .tp-by{ background:rgba(20,21,26,.06); }
 .tp-from{ background:rgba(124,92,255,.12); color:#6b46e0; }
@@ -6599,7 +6601,7 @@ function taskCard(t,isDone,showCat){
   var byOther = t.assignedById && String(t.assignedById)!==String(App.identity.employeeId);
   var st = isDone?'done':(t.status==='In Progress'?'inprog':((t.dueDate&&new Date(t.dueDate).getTime()<Date.now())?'overdue':'pending'));
   var stLbl={done:'Completed',inprog:'In Progress',overdue:'Overdue',pending:'Pending'}[st];
-  var _dl=isDone&&doneLate(t); if(isDone){ stLbl = t.dueDate ? (_dl?'⚠ Done late':'✓ On time') : '✓ Completed'; }
+  var _dl=isDone&&doneLate(t); if(isDone){ stLbl = t.dueDate ? (_dl?'⚠ Delayed':'✓ On time') : '✓ Completed'; }
   var di=dueInfo(t);
   var h='<div class="card tcard st-'+st+(isDone?' done':'')+(heat>=0.08?' hot':'')+'" style="--heat:'+heat.toFixed(2)+'" data-action="open-task" data-id="'+esc(t.taskId)+'">';
   h+='<div class="tcard-l">';
@@ -7727,11 +7729,16 @@ function renderList(){
   } else if(f==='completed'){
     var _ot=list.filter(function(t){return !doneLate(t);}), _lt=list.filter(doneLate);
     h+=doneSubBar(_ot.length,_lt.length);
-    var _sel=(doneSub()==='late')?_lt:_ot;
-    h+='<div class="task-list">';
-    if(!_sel.length){ h+='<div class="empty"><div class="empty-ico">'+(doneSub()==='late'?'✅':'📂')+'</div><div class="empty-t">'+(doneSub()==='late'?'Nothing done late':'Nothing on time yet')+'</div><div class="empty-s">'+(doneSub()==='late'?'No completed task slipped past its deadline.':'Tasks finished on time will show here.')+'</div></div>'; }
-    else { _sel.forEach(function(t){ h+=taskCard(t,true,true); }); }
-    h+='</div>';
+    var _csub=doneSub();
+    if(_csub==='both'){
+      [['⚠ Delayed','#b4530a',_lt],['✓ On time','#2fa968',_ot]].forEach(function(p){ if(!p[2].length)return; h+='<div class="sec-title" style="color:'+p[1]+';margin-top:12px">'+p[0]+' <span style="opacity:.7">('+p[2].length+')</span></div><div class="task-list">'; p[2].forEach(function(t){ h+=taskCard(t,true,true); }); h+='</div>'; });
+    } else {
+      var _sel=(_csub==='late')?_lt:_ot;
+      h+='<div class="task-list">';
+      if(!_sel.length){ h+='<div class="empty"><div class="empty-ico">'+(_csub==='late'?'✅':'📂')+'</div><div class="empty-t">'+(_csub==='late'?'Nothing delayed':'Nothing on time yet')+'</div><div class="empty-s">'+(_csub==='late'?'No completed task slipped past its deadline.':'Tasks finished on time will show here.')+'</div></div>'; }
+      else { _sel.forEach(function(t){ h+=taskCard(t,true,true); }); }
+      h+='</div>';
+    }
   } else {
     h+='<div class="task-list">'; list.forEach(function(t){ h+=taskCard(t,t.status==='Completed',true); }); h+='</div>';
   }
@@ -8152,8 +8159,8 @@ function taskDueMs(t){ if(!t||!t.dueDate) return null; var s=String(t.dueDate); 
 function doneLate(t){ if(!t||t.status!=='Completed'||!t.dueDate||!t.completedTimestamp) return false; var dm=taskDueMs(t); return dm!=null && new Date(t.completedTimestamp).getTime() > dm; }
 function taskBucket(t){ var st=myTaskState(t); if(st!=='done') return st; return doneLate(t)?'late':'ontime'; }
 var TV_ORD=['overdue','pending','inprog','ontime','late'];
-var TV_LBL={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed',ontime:'On time',late:'Done late'};
-function tvStPill(t){ var st=myTaskState(t); if(st==='done'){ return doneLate(t)?'<span class="tv-st late">⚠ Done late</span>':(t.dueDate?'<span class="tv-st ontime">✓ On time</span>':'<span class="tv-st done">✓ Completed</span>'); } var lbl={overdue:'Overdue',pending:'Pending',inprog:'In Progress'}[st]; return '<span class="tv-st '+st+'">'+lbl+'</span>'; }
+var TV_LBL={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed',ontime:'On time',late:'Delayed'};
+function tvStPill(t){ var st=myTaskState(t); if(st==='done'){ return doneLate(t)?'<span class="tv-st late">⚠ Delayed</span>':(t.dueDate?'<span class="tv-st ontime">✓ On time</span>':'<span class="tv-st done">✓ Completed</span>'); } var lbl={overdue:'Overdue',pending:'Pending',inprog:'In Progress'}[st]; return '<span class="tv-st '+st+'">'+lbl+'</span>'; }
 function myTaskRow(t){
   var st=myTaskState(t);
   var lbl={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed'}[st];
@@ -8185,7 +8192,7 @@ function setTaskLayout(v){ App._taskLayout=v; try{ localStorage.setItem('edTaskL
 /* Completed sub-view: On time vs Done late tabs + a one-line counts header. */
 function doneSub(){ return App._doneSub||'ontime'; }
 function setDoneSub(v){ App._doneSub=v; var vw=App.view; if(vw==='assigned') renderAssignedByMe(); else if(vw==='looped') renderLooped(); else if(vw==='teamtasks') renderTaskTeams(); else if(vw==='list') renderList(); else renderMyTasks(); }
-function doneSubBar(on,lt){ var s=doneSub(); return '<div class="dsub-wrap"><div class="dsub-sum">Completed — <b style="color:#2fa968">'+on+'</b> on time · <b style="color:#b4530a">'+lt+'</b> done late</div><div class="dsub-tabs"><button class="dsub'+(s==='ontime'?' on ok':'')+'" data-action="done-sub" data-v="ontime">✓ On time <span class="dsub-c">'+on+'</span></button><button class="dsub'+(s==='late'?' on bad':'')+'" data-action="done-sub" data-v="late">⚠ Done late <span class="dsub-c">'+lt+'</span></button></div></div>'; }
+function doneSubBar(on,lt){ var s=doneSub(); return '<div class="dsub-wrap"><div class="dsub-sum">Completed — <b style="color:#b4530a">'+lt+'</b> delayed · <b style="color:#2fa968">'+on+'</b> on time</div><div class="dsub-tabs"><button class="dsub bad'+(s==='late'?' on':'')+'" data-action="done-sub" data-v="late">⚠ Delayed <span class="dsub-c">'+lt+'</span></button><button class="dsub both'+(s==='both'?' on':'')+'" data-action="done-sub" data-v="both">⇆ Both</button><button class="dsub ok'+(s==='ontime'?' on':'')+'" data-action="done-sub" data-v="ontime">✓ On time <span class="dsub-c">'+on+'</span></button></div></div>'; }
 function tvLay(){ if(!App._taskLayout){ try{ App._taskLayout=localStorage.getItem('edTaskLayout')||'cards'; }catch(e){ App._taskLayout='cards'; } } return App._taskLayout; }
 function tvToolbar(){ var L=tvLay(); return '<div class="tv-toolbar"><div class="tv-toggle">'+
   '<button class="tv-tg'+(L==='table'?' on':'')+'" data-action="task-layout" data-v="table">\u25a6 Table</button>'+
@@ -8195,7 +8202,13 @@ function tvTableWrap(inner){ return '<table class="tv-table"><colgroup><col styl
 function tvCardG(t,action,who){ var st=myTaskState(t); var lbl={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed'}[st]; var idAttr=(action==='open-shared')?('data-uid="'+esc(t.uid)+'"'):('data-id="'+esc(t.taskId)+'"'); return '<div class="tvc p-'+esc(t.priority||'medium')+(st==='done'?' done':'')+'" data-action="'+action+'" '+idAttr+'><div class="tvc-top">'+prioTag(t.priority)+'<span class="tvc-ttl">'+esc(t.title||t.clientName||'Task')+'</span>'+tvStPill(t)+'</div><div class="tvc-meta"><span class="tvc-seg">\uD83D\uDC64 '+esc(who)+'</span><span class="tvc-seg">\uD83D\uDCC5 '+esc(t.dueDate?fmtDateTime(t.dueDate):'No due date')+'</span></div><div class="tvc-foot"><span class="tvc-dept">'+esc(t.department)+' \u203a '+esc(t.category)+'</span></div></div>'; }
 function tvTRowG(t,action,who){ var st=myTaskState(t); var lbl={overdue:'Overdue',pending:'Pending',inprog:'In Progress',done:'Completed'}[st]; var idAttr=(action==='open-shared')?('data-uid="'+esc(t.uid)+'"'):('data-id="'+esc(t.taskId)+'"'); return '<tr data-action="'+action+'" '+idAttr+'><td style="font-weight:650">'+esc(t.title||t.clientName||'Task')+'</td><td>'+prioTag(t.priority)+'</td><td style="color:#5a5f6b">'+esc(who)+'</td><td style="color:#8a8f9c">'+esc(t.dueDate?fmtDateTime(t.dueDate):'\u2014')+'</td><td style="color:#5a5f6b">'+esc(t.department)+' \u203a '+esc(t.category)+'</td><td>'+tvStPill(t)+'</td></tr>'; }
 function tvStatusBody(list,f,action,whoFn,classicFn){ var L=tvLay(); var gl=TV_LBL; var ord=TV_ORD; var grp=(f==='all');
-  if(f==='done'){ var _on=list.filter(function(t){return !doneLate(t);}), _lt=list.filter(doneLate); var _sel=(doneSub()==='late')?_lt:_on; var _bar=doneSubBar(_on.length,_lt.length); if(!_sel.length) return _bar+'<div class="empty" style="padding:18px"><div class="empty-t">'+(doneSub()==='late'?'Nothing done late':'Nothing on time yet')+'</div></div>'; if(L==='table'){ var rr=''; _sel.forEach(function(t){ rr+=tvTRowG(t,action,whoFn(t)); }); return _bar+tvTableWrap(rr); } if(L==='classic'){ var xx='<div class="mt-list">'; _sel.forEach(function(t){ xx+=classicFn(t); }); return _bar+xx+'</div>'; } var cc='<div class="tv-cards">'; _sel.forEach(function(t){ cc+=tvCardG(t,action,whoFn(t)); }); return _bar+cc+'</div>'; }
+  if(f==='done'){ var _on=list.filter(function(t){return !doneLate(t);}), _lt=list.filter(doneLate); var _bar=doneSubBar(_on.length,_lt.length); var _sub=doneSub();
+    if(_sub==='both'){ var _p=[['late',_lt],['ontime',_on]];
+      if(L==='table'){ var _r=''; _p.forEach(function(q){ if(!q[1].length)return; _r+='<tr class="tv-grp tv-grp-'+q[0]+'"><td colspan="6">'+gl[q[0]]+' <span style="opacity:.65">('+q[1].length+')</span></td></tr>'; q[1].forEach(function(t){ _r+=tvTRowG(t,action,whoFn(t)); }); }); return _bar+tvTableWrap(_r); }
+      if(L==='classic'){ var _x=''; _p.forEach(function(q){ if(!q[1].length)return; _x+='<div class="mt-group-h mt-gh-'+q[0]+'">'+gl[q[0]]+' <span style="opacity:.7">('+q[1].length+')</span></div><div class="mt-list">'; q[1].forEach(function(t){ _x+=classicFn(t); }); _x+='</div>'; }); return _bar+_x; }
+      var _c=''; _p.forEach(function(q){ if(!q[1].length)return; _c+='<div class="mt-group-h mt-gh-'+q[0]+'">'+gl[q[0]]+' <span style="opacity:.7">('+q[1].length+')</span></div><div class="tv-cards">'; q[1].forEach(function(t){ _c+=tvCardG(t,action,whoFn(t)); }); _c+='</div>'; }); return _bar+_c;
+    }
+    var _sel=(_sub==='late')?_lt:_on; if(!_sel.length) return _bar+'<div class="empty" style="padding:18px"><div class="empty-t">'+(_sub==='late'?'Nothing delayed':'Nothing on time yet')+'</div></div>'; if(L==='table'){ var rr=''; _sel.forEach(function(t){ rr+=tvTRowG(t,action,whoFn(t)); }); return _bar+tvTableWrap(rr); } if(L==='classic'){ var xx='<div class="mt-list">'; _sel.forEach(function(t){ xx+=classicFn(t); }); return _bar+xx+'</div>'; } var cc='<div class="tv-cards">'; _sel.forEach(function(t){ cc+=tvCardG(t,action,whoFn(t)); }); return _bar+cc+'</div>'; }
   if(L==='table'){ var r=''; if(grp){ ord.forEach(function(st){ var g=list.filter(function(t){return taskBucket(t)===st;}); if(!g.length)return; r+='<tr class="tv-grp tv-grp-'+st+'"><td colspan="6">'+gl[st]+' <span style="opacity:.65">('+g.length+')</span></td></tr>'; g.forEach(function(t){ r+=tvTRowG(t,action,whoFn(t)); }); }); } else { list.forEach(function(t){ r+=tvTRowG(t,action,whoFn(t)); }); } return tvTableWrap(r); }
   if(L==='classic'){ var x=''; if(grp){ ord.forEach(function(st){ var g=list.filter(function(t){return taskBucket(t)===st;}); if(!g.length)return; x+='<div class="mt-group-h mt-gh-'+st+'">'+gl[st]+' <span style="opacity:.7">('+g.length+')</span></div><div class="mt-list">'; g.forEach(function(t){ x+=classicFn(t); }); x+='</div>'; }); } else { x+='<div class="mt-list">'; list.forEach(function(t){ x+=classicFn(t); }); x+='</div>'; } return x; }
   var c=''; if(grp){ ord.forEach(function(st){ var g=list.filter(function(t){return taskBucket(t)===st;}); if(!g.length)return; c+='<div class="mt-group-h mt-gh-'+st+'">'+gl[st]+' <span style="opacity:.7">('+g.length+')</span></div><div class="tv-cards">'; g.forEach(function(t){ c+=tvCardG(t,action,whoFn(t)); }); c+='</div>'; }); } else { c+='<div class="tv-cards">'; list.forEach(function(t){ c+=tvCardG(t,action,whoFn(t)); }); c+='</div>'; } return c; }
@@ -8571,10 +8584,17 @@ function renderMyTasks(){
   if(f==='done'){
     var _on=list.filter(function(t){ return !doneLate(t); }), _lt=list.filter(doneLate);
     h+=doneSubBar(_on.length,_lt.length);
-    var _sel=(doneSub()==='late')?_lt:_on;
-    if(!_sel.length){ h+='<div class="empty" style="padding:22px"><div class="empty-ico">'+(doneSub()==='late'?'✅':'📂')+'</div><div class="empty-t">'+(doneSub()==='late'?'Nothing done late':'Nothing on time yet')+'</div><div class="empty-s">'+(doneSub()==='late'?'No completed task in this range slipped past its deadline.':'Tasks finished on time will show here.')+'</div></div>'; }
-    else if(LAY==='table'){ h+=_tvTable(_sel,false); }
-    else { h+=_tvCardGroup(_sel); }
+    var _sub=doneSub();
+    if(_sub==='both'){
+      var _pairs=[['late',_lt],['ontime',_on]];
+      if(LAY==='table'){ var _rb=''; _pairs.forEach(function(p){ if(!p[1].length)return; _rb+='<tr class="tv-grp tv-grp-'+p[0]+'"><td colspan="6">'+glabel[p[0]]+' <span style="opacity:.65">('+p[1].length+')</span></td></tr>'; p[1].forEach(function(t){ _rb+=myTaskTRow(t); }); }); h+='<table class="tv-table"><colgroup><col style="width:26%"><col style="width:9%"><col style="width:12%"><col style="width:16%"><col style="width:25%"><col style="width:12%"></colgroup><thead><tr><th>Task</th><th>Priority</th><th>Owner</th><th>Due</th><th>Department</th><th>Status</th></tr></thead><tbody>'+_rb+'</tbody></table>'; }
+      else { _pairs.forEach(function(p){ if(!p[1].length)return; h+='<div class="mt-group-h mt-gh-'+p[0]+'">'+glabel[p[0]]+' <span style="opacity:.7">('+p[1].length+')</span></div>'+_tvCardGroup(p[1]); }); }
+    } else {
+      var _sel=(_sub==='late')?_lt:_on;
+      if(!_sel.length){ h+='<div class="empty" style="padding:22px"><div class="empty-ico">'+(_sub==='late'?'✅':'📂')+'</div><div class="empty-t">'+(_sub==='late'?'Nothing delayed':'Nothing on time yet')+'</div><div class="empty-s">'+(_sub==='late'?'No completed task in this range slipped past its deadline.':'Tasks finished on time will show here.')+'</div></div>'; }
+      else if(LAY==='table'){ h+=_tvTable(_sel,false); }
+      else { h+=_tvCardGroup(_sel); }
+    }
   }
   else if(!list.length){ h+='<div class="empty" style="padding:26px"><div class="empty-ico">🎉</div><div class="empty-t">Nothing here</div><div class="empty-s">No tasks match this range &amp; filter.</div></div>'; }
   else if(LAY==='table'){ h+=_tvTable(list, _grouped); }
@@ -8641,7 +8661,7 @@ function paintPerformance(staff){
   }
   h+='<div class="lb-list">';
   rows.forEach(function(s,i){ var medal=i===0?'🥇':(i===1?'🥈':(i===2?'🥉':'<span class="lb-rank">'+(i+1)+'</span>')); var band=i<Math.ceil(rows.length/3)?'good':(i>=Math.floor(rows.length*2/3)?'low':'mid'); var recent=s.lastActive&&(Date.now()-new Date(s.lastActive).getTime())<3*86400000;
-    h+='<div class="lb-card '+band+'"><div class="lb-medal">'+medal+'</div><div class="lb-main"><div class="lb-name">'+esc(s.name)+' <span class="lb-role">'+esc(s.role)+'</span>'+(recent?'<span class="lb-live">● active</span>':'')+'</div><div class="lb-bar"><span style="width:'+Math.max(0,Math.round(s._score/maxS*100))+'%"></span></div><div class="lb-metrics"><span>✅ '+s.completed+' done</span><span>⏱ '+s._otRate+'% on-time</span>'+((s.late||0)?'<span class="lb-late">⌛ '+s.late+' late</span>':'')+'<span>⚡ '+(s._avg?('avg '+fmtDur(s._avg)):'—')+'</span>'+(s.overdue?'<span class="lb-over">🚩 '+s.overdue+' overdue</span>':'')+'</div></div><div class="lb-score">'+s._score+'<small>pts</small></div></div>';
+    h+='<div class="lb-card '+band+'"><div class="lb-medal">'+medal+'</div><div class="lb-main"><div class="lb-name">'+esc(s.name)+' <span class="lb-role">'+esc(s.role)+'</span>'+(recent?'<span class="lb-live">● active</span>':'')+'</div><div class="lb-bar"><span style="width:'+Math.max(0,Math.round(s._score/maxS*100))+'%"></span></div><div class="lb-metrics"><span>✅ '+s.completed+' done</span><span>⏱ '+s._otRate+'% on-time</span>'+((s.late||0)?'<span class="lb-late">⌛ '+s.late+' delayed</span>':'')+'<span>⚡ '+(s._avg?('avg '+fmtDur(s._avg)):'—')+'</span>'+(s.overdue?'<span class="lb-over">🚩 '+s.overdue+' overdue</span>':'')+'</div></div><div class="lb-score">'+s._score+'<small>pts</small></div></div>';
   });
   h+='</div>';
   if(!rows.length) h+='<div class="perf-idle-h" style="margin-top:0">No completed tasks yet — the leaderboard ranks by work done.</div>';
@@ -8654,14 +8674,14 @@ function paintPerformance(staff){
   h+='<div class="stats">';
   h+='<div class="stat st-done"><div class="stat-v">'+totCompleted+'</div><div class="stat-l">Completed</div></div>';
   h+='<div class="stat st-total"><div class="stat-v">'+otPct+'%</div><div class="stat-l">On-time</div></div>';
-  h+='<div class="stat" style="background:#fbe8d8"><div class="stat-v" style="color:#b4530a">'+totLate+'</div><div class="stat-l">Done late</div></div>';
+  h+='<div class="stat" style="background:#fbe8d8"><div class="stat-v" style="color:#b4530a">'+totLate+'</div><div class="stat-l">Delayed</div></div>';
   h+='<div class="stat st-over"><div class="stat-v">'+totOverdue+'</div><div class="stat-l">Overdue now</div></div>';
   h+='<div class="stat st-pending"><div class="stat-v" style="font-size:.95rem;line-height:1.3">'+(fastest?esc(fastest.name.split(' ')[0]):'—')+'</div><div class="stat-l">Fastest closer</div></div>';
   h+='</div>';
   h+='<div class="an-card"><div class="an-h">Who delivers — on-time %, speed & overdue</div>';
   if(!rows.length) h+='<div class="an-empty">No staff data yet.</div>';
   rows.forEach(function(s){
-    h+='<div class="perf-row"><div class="perf-name">'+esc(s.name)+(String(slowest&&slowest.userId)===String(s.userId)&&rows.length>1&&s._avg?' <span class="perf-tag slow">🐢 slowest</span>':'')+(String(fastest&&fastest.userId)===String(s.userId)&&s._avg?' <span class="perf-tag fast">⚡ fastest</span>':'')+'</div><div class="perf-ot"><span style="width:'+s._otRate+'%"></span></div><div class="perf-nums"><b>'+s._otRate+'%</b> on-time <span class="mt-sep">·</span> '+s.completed+' done'+((s.late||0)?' <span class="mt-sep">·</span> <span style="color:#b4530a;font-weight:700">⌛'+s.late+' late</span>':'')+' <span class="mt-sep">·</span> ⚡'+(s._avg?fmtDur(s._avg):'—')+(s.overdue?' <span class="lb-over">🚩'+s.overdue+'</span>':'')+'</div></div>';
+    h+='<div class="perf-row"><div class="perf-name">'+esc(s.name)+(String(slowest&&slowest.userId)===String(s.userId)&&rows.length>1&&s._avg?' <span class="perf-tag slow">🐢 slowest</span>':'')+(String(fastest&&fastest.userId)===String(s.userId)&&s._avg?' <span class="perf-tag fast">⚡ fastest</span>':'')+'</div><div class="perf-ot"><span style="width:'+s._otRate+'%"></span></div><div class="perf-nums"><b>'+s._otRate+'%</b> on-time <span class="mt-sep">·</span> '+s.completed+' done'+((s.late||0)?' <span class="mt-sep">·</span> <span style="color:#b4530a;font-weight:700">⌛'+s.late+' delayed</span>':'')+' <span class="mt-sep">·</span> ⚡'+(s._avg?fmtDur(s._avg):'—')+(s.overdue?' <span class="lb-over">🚩'+s.overdue+'</span>':'')+'</div></div>';
   });
   h+='</div>';
   h+='<div class="an-card"><div class="an-h">📈 Completed — last 7 days</div>'+svgBarChart(completedPerDay(tasks), '#0fb47f')+'</div>';
@@ -8715,7 +8735,7 @@ function paintLeaderboard(staff){
     h+='<div class="lb-card '+band+'"><div class="lb-medal">'+medal+'</div>'+
        '<div class="lb-main"><div class="lb-name">'+esc(s.name)+' <span class="lb-role">'+esc(s.role)+'</span>'+(recent?'<span class="lb-live">● active</span>':'')+'</div>'+
        '<div class="lb-bar"><span style="width:'+Math.max(0,Math.round(s._score/maxS*100))+'%"></span></div>'+
-       '<div class="lb-metrics"><span>✅ '+s.completed+' done</span><span>⏱ '+s._otRate+'% on-time</span>'+((s.late||0)?'<span class="lb-late">⌛ '+s.late+' late</span>':'')+'<span>📤 '+s.assigned+' assigned</span><span>🗒️ '+s.notes+' notes</span>'+(s.overdue?'<span class="lb-over">🚩 '+s.overdue+' overdue</span>':'')+'</div></div>'+
+       '<div class="lb-metrics"><span>✅ '+s.completed+' done</span><span>⏱ '+s._otRate+'% on-time</span>'+((s.late||0)?'<span class="lb-late">⌛ '+s.late+' delayed</span>':'')+'<span>📤 '+s.assigned+' assigned</span><span>🗒️ '+s.notes+' notes</span>'+(s.overdue?'<span class="lb-over">🚩 '+s.overdue+' overdue</span>':'')+'</div></div>'+
        '<div class="lb-score">'+s._score+'<small>pts</small></div></div>';
   });
   h+='</div>';
