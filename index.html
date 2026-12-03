@@ -3765,7 +3765,7 @@ function inDueFilter(t,f){
 function reminderRowHTML(iso,msg){ return '<div class="rem-row"><input type="date" class="f-input rem-d" value="'+esc(isoToDate(iso))+'"><input type="time" class="f-input rem-t" value="'+esc(isoToTime(iso))+'"><input type="text" class="f-input rem-msg" placeholder="Note (optional)" maxlength="80" value="'+esc(msg||'')+'"><button type="button" class="btn btn-ghost btn-sm" data-action="del-reminder-row">&times;</button></div>'; }
 function addReminderRow(cid){ var c=document.getElementById(cid); if(c) c.insertAdjacentHTML('beforeend', reminderRowHTML('','')); }
 function renderRemindersInto(cid,arr){ var c=document.getElementById(cid); if(c) c.innerHTML=(arr||[]).map(function(r){ return reminderRowHTML(r.at, r.message||''); }).join(''); }
-function collectReminders(cid){ var c=document.getElementById(cid); if(!c) return []; var rows=c.querySelectorAll('.rem-row'), out=[]; for(var i=0;i<rows.length;i++){ var d=rows[i].querySelector('.rem-d'), t=rows[i].querySelector('.rem-t'); var dv=d?(d.value||''):''; var tv=t?(t.value||''):''; if(dv){ if(!tv) tv='18:00'; var dt=new Date(dv+'T'+tv); if(!isNaN(dt)) out.push({at:dt.toISOString(), message:(rows[i].querySelector('.rem-msg').value||''), fired:false}); } } return out; }
+function collectReminders(cid){ var c=document.getElementById(cid); if(!c) return []; var rows=c.querySelectorAll('.rem-row'), out=[]; for(var i=0;i<rows.length;i++){ var d=rows[i].querySelector('.rem-d'), t=rows[i].querySelector('.rem-t'); var dv=d?(d.value||''):''; var tv=t?(t.value||''):''; if(dv){ if(!tv) tv='18:00'; var _ri=istWallToISO(dv,tv); if(_ri) out.push({at:_ri, message:(rows[i].querySelector('.rem-msg').value||''), fired:false}); } } return out; }
 function initials(name){ return String(name||'').trim().split(/\s+/).map(function(w){return w[0]||'';}).join('').substring(0,2).toUpperCase()||'?'; }
 function genUid(){ return 'U-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8); }
 function uniqI(arr){ var seen={},out=[]; arr.forEach(function(x){ var k=String(x).toLowerCase(); if(!seen[k]){seen[k]=1;out.push(x);} }); return out; }
@@ -4924,10 +4924,10 @@ function nlRemindOpen(id){ App._nlRemindId=id; var a=document.getElementById('nl
 function nlRemindSave(){
   var id=App._nlRemindId; var av=(document.getElementById('nl-rem-at')||{}).value||''; var note=(((document.getElementById('nl-rem-note')||{}).value)||'').trim();
   if(!av){ toast('Pick a date & time.','warn'); return; }
-  var d=new Date(av); if(isNaN(d.getTime())){ toast('Invalid date & time.','warn'); return; }
-  if(d.getTime()<Date.now()){ toast('Pick a future time.','warn'); return; }
+  var isoAt=istLocalStrToISO(av); var atMs=Date.parse(isoAt); if(isNaN(atMs)){ toast('Invalid date & time.','warn'); return; }
+  if(atMs<Date.now()){ toast('Pick a future time.','warn'); return; }
   closeModal('nl-remind-modal');
-  apiCall('leadRemind',{leadId:id, at:d.toISOString(), remark:note}).then(function(r){ if(r&&r.ok){ toast('\u23f0 Reminder set','success'); if(App.view==='leads') refreshView(); } else { toast((r&&r.error)||'Could not set reminder.','warn'); } }).catch(function(e){ toast('Could not set reminder. '+((e&&e.message)||''),'err'); });
+  apiCall('leadRemind',{leadId:id, at:isoAt, remark:note}).then(function(r){ if(r&&r.ok){ toast('\u23f0 Reminder set','success'); if(App.view==='leads') refreshView(); } else { toast((r&&r.error)||'Could not set reminder.','warn'); } }).catch(function(e){ toast('Could not set reminder. '+((e&&e.message)||''),'err'); });
 }
 function nlOpenChain(id,tab){ if(tab){ App._nlDetailTab=tab; } else if(String(App._nlChainId||'')!==String(id)){ App._nlDetailTab=null; }
   var l=nlLeadById(id); if(!l){ toast('Lead not found','warn'); return; }
@@ -5531,7 +5531,7 @@ function noteRemSync(note){
   if(!window.firebase || !firebase.firestore || !note || !note.id || !App.identity) return;
   var col=firebase.firestore().collection('dueReminders'), id='note__'+String(note.id);
   if(!note.remindAt){ try{ col.doc(id).delete().catch(function(){}); }catch(e){} return; }
-  var at=Date.parse(note.remindAt); if(isNaN(at)) return;
+  var at=Date.parse(istLocalStrToISO(note.remindAt)); if(isNaN(at)) return;
   try{ col.doc(id).set({
     taskUid:String(note.id), ownerId:String(App.identity.employeeId), ownerName:String(App.identity.employeeName),
     loop:[], title:'', clientName:'', message:String(note.text||'').slice(0,160),
@@ -6497,9 +6497,17 @@ function focusCard(t){
 function isBoss(){ return !!(App.identity && (App.identity.role==='Admin'||App.identity.role==='Manager')); }
 function toLocalInput(d){ function p(x){return (x<10?'0':'')+x;} return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes()); }
 function p2(x){return (x<10?'0':'')+x;}
-function isoToDate(iso){ if(!iso) return ''; var d=new Date(iso); if(isNaN(d))return''; return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate()); }
-function isoToTime(iso){ if(!iso) return ''; var d=new Date(iso); if(isNaN(d))return''; return p2(d.getHours())+':'+p2(d.getMinutes()); }
-function combineDT(dId,tId){ var de=document.getElementById(dId), te=document.getElementById(tId); var d=de?(de.value||''):''; var t=te?(te.value||''):''; if(!d) return ''; if(!t) t='18:00'; var dt=new Date(d+'T'+t); return isNaN(dt)?'':dt.toISOString(); }
+// Read an absolute instant back as the IST wall-clock (inverse of combineDT), so the edit form
+// always shows the time the user picked and re-saving never shifts it, whatever the device clock.
+function isoToDate(iso){ if(!iso) return ''; var d=new Date(iso); if(isNaN(d))return''; var i=new Date(d.getTime()+5.5*3600000); return i.getUTCFullYear()+'-'+p2(i.getUTCMonth()+1)+'-'+p2(i.getUTCDate()); }
+function isoToTime(iso){ if(!iso) return ''; var d=new Date(iso); if(isNaN(d))return''; var i=new Date(d.getTime()+5.5*3600000); return p2(i.getUTCHours())+':'+p2(i.getUTCMinutes()); }
+/* Every picked date+time in the tool is the user's IST wall-clock. These helpers turn it into an
+   absolute UTC instant computed explicitly from IST (never via the device clock), so a due or
+   reminder "12:30" is the same real moment for everyone — even if a staffer's PC timezone is set
+   wrong. The Worker reads it back the same way, so reminders fire at the right time, every time. */
+function istWallToISO(d,t){ var p=String(d||'').split('-'), hm=String(t||'00:00').split(':'); if(p.length<3||hm.length<2) return ''; var ms=Date.UTC(+p[0],+p[1]-1,+p[2],+hm[0],+hm[1],0) - 5.5*3600000; return isNaN(ms)?'':new Date(ms).toISOString(); }
+function istLocalStrToISO(s){ if(!s) return ''; s=String(s); if(/[zZ]$|[+\-]\d\d:?\d\d$/.test(s)) return s; var x=s.split('T'); return istWallToISO(x[0], (x[1]||'00:00').slice(0,5)); }
+function combineDT(dId,tId){ var de=document.getElementById(dId), te=document.getElementById(tId); var d=de?(de.value||''):''; var t=te?(te.value||''):''; if(!d) return ''; if(!t) t='18:00'; return istWallToISO(d,t); }
 function setDT(dId,tId,iso){ var de=document.getElementById(dId), te=document.getElementById(tId); if(de) de.value=isoToDate(iso); if(te){ te.value=isoToTime(iso); dialSyncBtn(tId); } }
 function setDuePreset(when){
   if(when==='clear'){ setDT('assign-due-d','assign-due-t',''); return; }
