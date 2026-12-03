@@ -3,7 +3,7 @@
    is the most reliable way to draw web notifications. Lives under /workdiary/
    so it works on GitHub Pages project sites. */
 
-const CACHE = 'workdiary-v193';
+const CACHE = 'workdiary-v195';
 /* Cloudflare Worker that sends pushes AND (new) writes quick replies to Firestore. */
 const PUSH_ENDPOINT = 'https://ediary-push.monishlic-8e8.workers.dev/';
 
@@ -25,7 +25,7 @@ self.addEventListener('push', function(event){
       // If an app window is focused, it shows its own in-app alert — skip the OS popup
       // to avoid a duplicate. Otherwise (closed / background) show the lock-screen popup.
       var focused = list.some(function(c){ return c.focused === true || c.visibilityState === 'visible'; });
-      if(focused) return;
+      if(focused && d.force !== '1') return;   // force:'1' (e.g. the test push) always shows, even with the app open
       // Duration model:
       //   d.close = number of seconds → auto-dismiss after that (e.g. 3 or 6).
       //   no d.close (and not sticky:'0') → "stay until tapped".

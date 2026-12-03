@@ -5266,7 +5266,11 @@ var Push = {
       if(prev && prev!==token){ ref.set({ fcmTokens: firebase.firestore.FieldValue.arrayRemove(prev) }, {merge:true}); }
     }catch(e){}
   },
-  _foreground:function(payload){ var n=(payload&&payload.notification)||{}; var dd=(payload&&payload.data)||{}; var _ti=n.title||dd.title||'New notification'; var _bo=n.body||dd.body||''; toast('🔔 '+_ti+(_bo?(' — '+_bo):''),'info'); try{ if(typeof playNotifSound==='function') playNotifSound(); }catch(e){} if(typeof loadNotifs==='function'){ try{ loadNotifs(); }catch(e){} } },
+  _foreground:function(payload){ var n=(payload&&payload.notification)||{}; var dd=(payload&&payload.data)||{}; var _ti=n.title||dd.title||'New notification'; var _bo=n.body||dd.body||''; toast('🔔 '+_ti+(_bo?(' — '+_bo):''),'info'); try{ if(typeof playNotifSound==='function') playNotifSound(); }catch(e){} if(typeof loadNotifs==='function'){ try{ loadNotifs(); }catch(e){} }
+    // A forced test push also pops a REAL OS notification even with the tab focused, so the diagnostic
+    // gives a clear yes/no about whether this browser can show system notifications at all.
+    if(dd.force==='1'){ try{ navigator.serviceWorker.ready.then(function(reg){ try{ reg.showNotification(_ti,{ body:_bo, icon:'icon-192.png?v=3', badge:'icon-192.png?v=3', tag:(dd.tag||'test'), requireInteraction:true }); }catch(e){} }); }catch(e){} }
+  },
   /* On logout: drop THIS device's token from the current user so the next
      person who logs in here doesn't keep getting the previous user's alerts. */
   unregister:function(){
@@ -5284,7 +5288,7 @@ var Push = {
   },
   /* Diagnostic self-test: reports whether this device registered a token and whether the sender worked. */
   _fire:function(tokens){
-    fetch(PUSH_CONFIG.senderUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tokens:tokens,title:'E-Diary test 🔔',body:'Push is working on your devices.',tag:'test-'+Date.now()})})
+    fetch(PUSH_CONFIG.senderUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tokens:tokens,title:'E-Diary test 🔔',body:'Push is working on your devices.',tag:'test-'+Date.now(),force:'1'})})
       .then(function(r){ return r.json().then(function(j){return {s:r.status,j:j};}).catch(function(){return {s:r.status,j:null};}); })
       .then(function(o){ if(o.j&&o.j.ok){ toast('✓ Sent to '+(o.j.sent||0)+' device(s). If the app is open you’ll see it in-app; minimise or lock the screen to see the notification itself.','success',8000); } else { toast('Sender reached but returned '+o.s+' (not sent) — we’ll check the Cloudflare logs.','warn',8000); } })
       .catch(function(e){ toast('Couldn’t reach the sender — the site address may not match ALLOWED_ORIGIN. ('+(e.message||'network')+')','error',8000); });
@@ -5314,7 +5318,7 @@ var Push = {
           .set({ fcmTokens: firebase.firestore.FieldValue.arrayUnion(token), fcmUpdated: nowISO() },{merge:true})
           .then(function(){ return firebase.firestore().collection('users').doc(uid).get(); })
           .then(function(d){ var n=(((d.exists?d.data():{})||{}).fcmTokens||[]).length; say('Saved to your account ✓ ('+n+' device'+(n!==1?'s':'')+' registered)'); say(''); say('Sending a test push now — lock the screen / minimise to see it.'); done();
-            fetch(PUSH_CONFIG.senderUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tokens:[token],title:'E-Diary test 🔔',body:'Push is working on this device.',tag:'test-'+Date.now()})})
+            fetch(PUSH_CONFIG.senderUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tokens:[token],title:'E-Diary test 🔔',body:'Push is working on this device.',tag:'test-'+Date.now(),force:'1'})})
               .then(function(r){ return r.json().catch(function(){return null;}); })
               .then(function(j){ if(j&&j.ok){ toast('✓ Test sent to '+(j.sent||0)+' device(s).','success',8000); } else { toast('Sender reached but did not send — check the Worker.','warn',8000); } })
               .catch(function(e){ toast('Couldn’t reach the sender: '+((e&&e.message)||'network'),'error',8000); });
