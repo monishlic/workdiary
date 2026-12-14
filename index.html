@@ -2775,6 +2775,12 @@ var FB = (function(){
     firebase.initializeApp(cfg);
     db = firebase.firestore();
     try{ db.settings({ ignoreUndefinedProperties:true }); }catch(e){}
+    // ON-DEVICE CACHE (big read-saver): reloads/reopens serve data from the device instead of
+    // re-charging the server for every document. This is Firestore's own data cache — it does NOT
+    // touch push notifications (those go via FCM, a separate pipe), so offline/queued alerts are
+    // unaffected. Failure (unsupported browser, or a second tab without multi-tab support) is
+    // non-fatal: the app simply runs without the cache.
+    try{ db.enablePersistence({ synchronizeTabs:true }).catch(function(){}); }catch(e){}
     app = firebase.auth();
     // Real auth: wait for any persisted (real) session to restore. No anonymous sign-in.
     ready = new Promise(function(res){ var done=false; function fin(){ if(done) return; done=true; res(true); }
@@ -4115,6 +4121,19 @@ var FBLive = {
       });
     return fixed;
   },
+  // Lazily attach the admin-wide tasks listener the FIRST time an admin opens a team view, so a
+  // normal admin session (own tasks / slate) never pays to read the whole tasks collection.
+  _adminTasksOn:false,
+  ensureAdminTasks:function(){
+    if(FBLive._adminTasksOn || !(typeof isBoss==='function' && isBoss()) || !window.firebase || !firebase.firestore) return;
+    FBLive._adminTasksOn=true;
+    try{ db.collection('tasks').onSnapshot(function(qs){
+      App._allTasks=[]; App._adminTaskCache=App._adminTaskCache||{};
+      qs.forEach(function(d){ var t=d.data(); if(t.uid && !t.deleted){ App._allTasks.push(t); App._adminTaskCache[t.uid]=t; } });
+      App._teamCache=null; App._analyticsCache=null; App._staffCache={};
+      _rerenderSoon('adminview', function(){ if(App.view==='team') renderTeam(); else if(App.view==='performance') renderPerformance(); else if(App.view==='staff' && App._staffView) openStaff(App._staffView.id, App._staffView.name); else if(App.view==='weekly') renderWeekly(); else if(App.view==='search'){ var _si=document.getElementById('search'); if(_si) renderSearch(_si.value); } }, 500);
+    }, function(){}); }catch(e){}
+  },
   start:function(){
     if(FBLive.started) return; FBLive.started=true;
     var uid=String(App.identity.employeeId); var db;
@@ -4233,17 +4252,10 @@ var FBLive = {
       }
     }, function(){});
 
-    // Admin: keep Team / Analytics / Staff-profile / Activity-log live as ANY staff changes anything
-    if(isBoss()){
-      db.collection('tasks').onSnapshot(function(qs){
-        App._allTasks=[]; App._adminTaskCache=App._adminTaskCache||{};
-        qs.forEach(function(d){ var t=d.data(); if(t.uid && !t.deleted){ App._allTasks.push(t); App._adminTaskCache[t.uid]=t; } });
-        App._teamCache=null; App._analyticsCache=null; App._staffCache={};
-        _rerenderSoon('adminview', function(){ if(App.view==='team') renderTeam(); else if(App.view==='performance') renderPerformance(); else if(App.view==='staff' && App._staffView) openStaff(App._staffView.id, App._staffView.name); else if(App.view==='weekly') renderWeekly(); else if(App.view==='search'){ var _si=document.getElementById('search'); if(_si) renderSearch(_si.value); } }, 500);
-      }, function(){});
-      // (No live listener on `audit` — it re-read the ENTIRE, ever-growing audit log on every
-      //  admin app-load. The Activity Log loads on demand instead via getAudit (last 300 only).)
-    }
+    // Admin team/analytics data is NO LONGER live-listened on every boot (that re-read the ENTIRE
+    // tasks collection every time an admin opened the app). It is attached LAZILY the first time an
+    // admin opens a team view — see FBLive.ensureAdminTasks(), called from renderTeam / renderPerformance
+    // / openStaff / renderWeekly / renderSearch. (Audit log also loads on demand, last 300 only.)
 
       // My leads (shared cross-department hand-offs)
       try{ db.collection('leads').where('assigneeIds','array-contains',uid).onSnapshot(function(qs){
@@ -7800,6 +7812,7 @@ function searchRow(t){
   return '<div class="card" '+attrs+'><div class="card-body"><div class="card-client">'+prioTag(t.priority)+esc(t.clientName)+owner+'</div><div class="card-meta">'+esc(t.department)+' › '+esc(t.category)+_stag+'</div>'+(t.details?'<div class="card-preview">'+esc(t.details)+'</div>':'')+'</div></div>';
 }
 function renderSearch(q){
+  try{ FBLive.ensureAdminTasks(); }catch(e){}
   q=(q||'').toLowerCase().trim();
   var boss=isBoss();
   var head='<div class="cat-head"><div class="cat-title">🔍 Search</div><div class="cat-sub">'+(boss?'Searches the whole team — results grouped by status':'Search across your work — grouped by status')+'</div></div>';
@@ -8361,6 +8374,7 @@ function renderDeleted(){
   document.getElementById('content').innerHTML=h;
 }
 function renderTaskTeams(){
+  try{ FBLive.ensureAdminTasks(); }catch(e){}
   App.view='teamtasks'; buildSidebar();
   if(App._tteamStaff){
     var sid=App._tteamStaff; var m=(App.members||[]).find(function(x){ return String(x.userId)===String(sid); }); var nm=(m&&m.name)||'Staff';
@@ -8526,7 +8540,12 @@ function mailsStyle(){ return '<style>'
 +'.mw2-move{display:inline-flex;gap:6px;align-items:center}'
 +'.mw-sel{border:1px solid var(--border,#eceef3);border-radius:8px;padding:7px 10px;font:inherit;font-weight:600;color:var(--text,#14151a);background:var(--bg-card,#fff)}'
 +'</style>'; }
-function startMailsListener(){ try{ if(FBLive._mailsOn) return; if(!window.firebase||!firebase.firestore) return; FBLive._mailsOn=true; firebase.firestore().collection('mails').where('date','>=',(new Date(Date.now()-45*86400000)).toISOString()).onSnapshot(function(qs){ var a=[]; var boxes={}; qs.forEach(function(d){ var m=d.data(); if(!m.id) m.id=d.id; a.push(m); if(m.mailbox){ boxes[String(m.mailbox)]=(m.mailboxName||m.mailbox); } }); App._mails=a; var bl=Object.keys(boxes).map(function(k){ return {id:k, name:boxes[k]}; }); bl.sort(function(x,y){ return String(x.id).localeCompare(String(y.id)); }); App._mailboxes=bl; if(App._mailbox!=='all' && !boxes[App._mailbox]) App._mailbox='all'; if(App.view==='mails'){ try{ renderMails(); }catch(e){} } }, function(){}); }catch(e){} }
+/* Live-listen to only the LATEST ~200 mails (capped), not 45 days' worth — so opening the app
+   costs ~200 reads instead of thousands once mail scales to ~100/day. Older mail is pulled on
+   demand with "Load older mails" (mailLoadOlder), kept in App._mailsOlder and merged in. */
+function mailMergeLists(){ var map={}; (App._mailsLive||[]).forEach(function(m){ map[String(m.id)]=m; }); (App._mailsOlder||[]).forEach(function(m){ if(!map[String(m.id)]) map[String(m.id)]=m; }); App._mails=Object.keys(map).map(function(k){ return map[k]; }); }
+function startMailsListener(){ try{ if(FBLive._mailsOn) return; if(!window.firebase||!firebase.firestore) return; FBLive._mailsOn=true; firebase.firestore().collection('mails').orderBy('date','desc').limit(200).onSnapshot(function(qs){ var a=[]; var boxes={}; qs.forEach(function(d){ var m=d.data(); if(!m.id) m.id=d.id; a.push(m); if(m.mailbox){ boxes[String(m.mailbox)]=(m.mailboxName||m.mailbox); } }); App._mailsLive=a; mailMergeLists(); var bl=Object.keys(boxes).map(function(k){ return {id:k, name:boxes[k]}; }); bl.sort(function(x,y){ return String(x.id).localeCompare(String(y.id)); }); App._mailboxes=bl; if(App._mailbox!=='all' && !boxes[App._mailbox]) App._mailbox='all'; if(App.view==='mails'){ try{ renderMails(); }catch(e){} } }, function(){}); }catch(e){} }
+function mailLoadOlder(){ if(App._mailOlderBusy||App._mailOlderDone) return; if(!window.firebase||!firebase.firestore) return; App._mailOlderBusy=true; try{ renderMails(); }catch(e){} var oldest=null; (App._mails||[]).forEach(function(m){ if(m.date && (oldest===null || String(m.date)<String(oldest))) oldest=m.date; }); var q=firebase.firestore().collection('mails').orderBy('date','desc'); if(oldest) q=q.startAfter(String(oldest)); q.limit(300).get().then(function(qs){ var add=[]; qs.forEach(function(d){ var m=d.data(); if(!m.id) m.id=d.id; add.push(m); }); App._mailsOlder=(App._mailsOlder||[]).concat(add); if(add.length<300) App._mailOlderDone=true; mailMergeLists(); App._mailOlderBusy=false; if(App.view==='mails'){ try{ renderMails(); }catch(e){} } }).catch(function(){ App._mailOlderBusy=false; if(App.view==='mails'){ try{ renderMails(); }catch(e){} } }); }
 function applyMaintenance(){
   var bar=document.getElementById('maint-banner'); if(!bar) return;
   if(App._maintenance===true){
@@ -8581,7 +8600,7 @@ function renderMails(){
   h+='</div></div>';
   document.getElementById('content').innerHTML=h;
 }
-function mailListHtml(){ var all=(App._mails||[]); var list=mailFiltered().filter(function(m){ var tab=App._mailTab||'all'; return tab==='all'?true:(String(m.dept||'unsorted')===tab); }); list.sort(function(a,b){ return new Date(b.date||0)-new Date(a.date||0); }); if(!all.length) return '<div class="empty" style="padding:30px"><div class="empty-ico">\ud83d\udced</div><div class="empty-t">Mail sync isn\u2019t connected yet</div><div class="empty-s">Once your Gmail is linked, sorted mail lands here.</div></div>'; var _sq=(App._mailSearch||'').trim(); if(!list.length) return '<div class="empty" style="padding:26px"><div class="empty-ico">'+(_sq?'\ud83d\udd0d':'\u2705')+'</div><div class="empty-t">'+(_sq?'No matches':'Nothing here')+'</div><div class="empty-s">'+(_sq?('No mail matches \u201c'+esc(_sq)+'\u201d in this view.'):'No mail in this view.')+'</div></div>'; var h='<div class="mw2-list">'; list.forEach(function(m){ h+=mailRow(m); }); h+='</div>'; return h; }
+function mailListHtml(){ var all=(App._mails||[]); var list=mailFiltered().filter(function(m){ var tab=App._mailTab||'all'; return tab==='all'?true:(String(m.dept||'unsorted')===tab); }); list.sort(function(a,b){ return new Date(b.date||0)-new Date(a.date||0); }); if(!all.length) return '<div class="empty" style="padding:30px"><div class="empty-ico">\ud83d\udced</div><div class="empty-t">Mail sync isn\u2019t connected yet</div><div class="empty-s">Once your Gmail is linked, sorted mail lands here.</div></div>'; var _sq=(App._mailSearch||'').trim(); if(!list.length) return '<div class="empty" style="padding:26px"><div class="empty-ico">'+(_sq?'\ud83d\udd0d':'\u2705')+'</div><div class="empty-t">'+(_sq?'No matches':'Nothing here')+'</div><div class="empty-s">'+(_sq?('No mail matches \u201c'+esc(_sq)+'\u201d in this view.'):'No mail in this view.')+'</div></div>'; var h='<div class="mw2-list">'; list.forEach(function(m){ h+=mailRow(m); }); h+='</div>'; if(!App._mailOlderDone && !(App._mailSearch||'').trim()){ h+='<div style="text-align:center;padding:12px"><button class="btn btn-ghost btn-sm" data-action="mail-load-older"'+(App._mailOlderBusy?' disabled':'')+'>'+(App._mailOlderBusy?'Loading…':'↓ Load older mails')+'</button></div>'; } return h; }
 function mailSearchInput(v){ App._mailSearch=v; var el=document.getElementById('mw2-listwrap'); if(el) el.innerHTML=mailListHtml(); }
 function mailSubjTokens(subject){ var s=String(subject||'').toLowerCase().replace(/https?:\/\/\S+/g,' ').replace(/[^a-z\s]/g,' '); var stop={the:1,your:1,you:1,for:1,and:1,with:1,from:1,this:1,that:1,mail:1,update:1,important:1,please:1,dear:1,regarding:1,our:1,are:1,was:1,has:1,have:1,will:1,new:1,fwd:1,ref:1,here:1,been:1,about:1}; var out=[],seen={}; s.split(/\s+/).forEach(function(w){ if(w.length>=4 && !stop[w] && !seen[w]){ seen[w]=1; out.push(w); } }); return out.slice(0,8); }
 function mailGenericDomain(d){ d=String(d||'').toLowerCase(); return ['gmail.com','googlemail.com','yahoo.com','yahoo.in','yahoo.co.in','outlook.com','hotmail.com','live.com','rediffmail.com','ymail.com','icloud.com','proton.me','protonmail.com'].indexOf(d)>=0; }
@@ -8689,6 +8708,7 @@ function svgBarChart(data, color){
   return '<div class="chart-wrap"><svg viewBox="0 0 '+w+' '+h+'" width="100%" height="'+h+'" preserveAspectRatio="xMidYMid meet">'+bars+'</svg></div>';
 }
 function renderPerformance(){
+  try{ FBLive.ensureAdminTasks(); }catch(e){}
   App.view='performance'; buildSidebar();
   var c=document.getElementById('content');
   if(!isBoss()){ c.innerHTML='<div class="cat-head"><div class="cat-title">Performance</div><div class="cat-sub">Admins & managers only.</div></div>'; return; }
@@ -8755,6 +8775,7 @@ function paintPerformance(staff){
 
 /* ===== #16 LEADERBOARD ===== */
 function renderLeaderboard(){
+  try{ FBLive.ensureAdminTasks(); }catch(e){}
   App.view='leaderboard'; buildSidebar();
   var c=document.getElementById('content');
   if(!isBoss()){ c.innerHTML='<div class="cat-head"><div class="cat-title">Leaderboard</div><div class="cat-sub">Admins & managers only.</div></div>'; return; }
@@ -8803,6 +8824,7 @@ function paintLeaderboard(staff){
 
 /* ===== #15 WEEKLY REPORT ===== */
 function renderWeekly(){
+  try{ FBLive.ensureAdminTasks(); }catch(e){}
   App.view='weekly'; buildSidebar();
   var c=document.getElementById('content');
   if(!isBoss()){ c.innerHTML='<div class="cat-head"><div class="cat-title">Weekly Report</div><div class="cat-sub">Admins & managers only.</div></div>'; return; }
@@ -8958,6 +8980,7 @@ function skelGrid(n){ var h='<div class="skel-grid skel-wrap" style="margin-top:
 function skelHead(title){ return '<div class="cat-head"><div class="cat-title">'+esc(title)+'</div><div class="cat-sub">Loading…</div></div>'; }
 
 function renderTeam(){
+  try{ FBLive.ensureAdminTasks(); }catch(e){}
   var paint=function(members){
     App._members=members||[];
     var active=App._members.filter(function(m){return m.active;});
@@ -9012,6 +9035,7 @@ function confirmDeleteMember(staffId,name){
   }).catch(function(e){ closeDeleteMember(); toast((e&&e.message)||'Could not remove member.','error'); });
 }
 function openStaff(staffId,name){
+  try{ FBLive.ensureAdminTasks(); }catch(e){}
   App.view='staff'; App._staffView={id:staffId,name:name}; buildSidebar();
   App._staffCache=App._staffCache||{};
   var paint=function(tasks){
@@ -11173,6 +11197,7 @@ document.addEventListener('click', function(e){
     case 'loop-filter': setLoopFilter(el.getAttribute('data-f')); break;
     case 'task-layout': setTaskLayout(el.getAttribute('data-v')); break;
     case 'done-sub': setDoneSub(el.getAttribute('data-v')); break;
+    case 'mail-load-older': mailLoadOlder(); break;
     case 'lead-layout': setLeadLayout(el.getAttribute('data-v')); break;
     case 'open-lead-drawer': openLeadDrawer(el.getAttribute('data-lead')); break;
     case 'close-lead-drawer': closeLeadDrawer(); break;
