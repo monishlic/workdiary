@@ -10291,7 +10291,7 @@ var Call = {
   supportsPip:function(){ return typeof window!=='undefined' && 'documentPictureInPicture' in window; },
   db:function(){ return firebase.firestore(); },
   doc:function(id){ return Call.db().collection('calls').doc(String(id)); },
-  _constraints:function(video){ return { audio:{ echoCancellation:true, noiseSuppression:true, autoGainControl:false, channelCount:1 }, video: video ? { width:{ideal:1280}, height:{ideal:720}, frameRate:{ideal:24, max:30}, facingMode:'user' } : false }; },
+  _constraints:function(video){ return { audio:{ echoCancellation:true, noiseSuppression:true, autoGainControl:true, channelCount:1 }, video: video ? { width:{ideal:1280}, height:{ideal:720}, frameRate:{ideal:24, max:30}, facingMode:'user' } : false }; },
   _mediaErr:function(e, vid){ var n=(e&&(e.name||e.code))||''; var dev=vid?'camera/microphone':'microphone'; var m;
     if(n==='NotAllowedError'||n==='SecurityError'||n==='PermissionDeniedError'||n==='PermissionDismissedError'){ m='The '+dev+' is blocked for this site. Tap the lock \uD83D\uDD12 (or camera) icon in the address bar \u2192 Allow, then answer again.'; }
     else if(n==='NotFoundError'||n==='DevicesNotFoundError'||n==='OverconstrainedError'){ m='No '+dev+' was found on this device.'; }
@@ -10400,11 +10400,11 @@ var Call = {
   toggleVideo:function(){ if(!Call.cur||!Call.cur.local||!Call.cur.video) return; var t=(Call.cur.local.getVideoTracks()||[])[0]; if(!t) return; Call.cur.camOff=!Call.cur.camOff; t.enabled=!Call.cur.camOff; var b=Call._el('call-vid'); if(b){ var ic=b.querySelector('.cbtn-ic'), lb=b.querySelector('.cbtn-lbl'); if(ic) ic.textContent=Call.cur.camOff?'📷':'📹'; if(lb) lb.textContent=Call.cur.camOff?'Camera on':'Camera off'; b.classList.toggle('on', Call.cur.camOff); } var lv=Call._el('call-local'); if(lv) lv.style.visibility=Call.cur.camOff?'hidden':'visible'; },
   _media:function(){ var c=Call.cur; if(!c) return;
     if(c.video){
-      var r=Call._el('call-remote'); if(r && c.remote){ try{ if(r.srcObject!==c.remote) r.srcObject=c.remote; var p=r.play&&r.play(); if(p&&p.catch) p.catch(function(){}); }catch(e){} }
+      var r=Call._el('call-remote'); if(r && c.remote){ try{ r.volume=1; if(r.srcObject!==c.remote) r.srcObject=c.remote; var p=r.play&&r.play(); if(p&&p.catch) p.catch(function(){}); }catch(e){} }
       var l=Call._el('call-local'); if(l && c.local){ try{ l.muted=true; if(l.srcObject!==c.local) l.srcObject=c.local; var p2=l.play&&l.play(); if(p2&&p2.catch) p2.catch(function(){}); }catch(e){} }
     } else {
       var a=Call._el('call-audio'); if(!a){ a=Call._doc().createElement('audio'); a.id='call-audio'; a.autoplay=true; a.setAttribute('playsinline',''); Call._root().appendChild(a); }
-      if(c.remote){ try{ if(a.srcObject!==c.remote) a.srcObject=c.remote; var pa=a.play&&a.play(); if(pa&&pa.catch) pa.catch(function(){}); }catch(e){} }
+      if(c.remote){ try{ a.volume=1; if(a.srcObject!==c.remote) a.srcObject=c.remote; var pa=a.play&&a.play(); if(pa&&pa.catch) pa.catch(function(){}); }catch(e){} }
     }
   },
   pop:function(){ if(!Call.cur || Call._pip || !Call.supportsPip()) return;
@@ -10499,7 +10499,7 @@ var Room = {
   ringDoc:function(id){ return Room.db().collection('calls').doc(String(id)); },
   pairId:function(a,b){ return [String(a),String(b)].sort().join('__'); },
   _gm:function(video){ if(typeof Call!=='undefined' && Call._getMedia) return Call._getMedia(video); return navigator.mediaDevices.getUserMedia(Room._gum(video)).then(function(s){ return {stream:s, video:!!video}; }); },
-  _gum:function(video){ try{ if(typeof Call!=='undefined' && Call._constraints) return Call._constraints(video); }catch(e){} return { audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:false,channelCount:1}, video: video?{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:30},facingMode:'user'}:false }; },
+  _gum:function(video){ try{ if(typeof Call!=='undefined' && Call._constraints) return Call._constraints(video); }catch(e){} return { audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}, video: video?{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:30},facingMode:'user'}:false }; },
   _me:function(){ return String(App.identity.employeeId); },
   _meName:function(){ return App.identity.employeeName; },
 
@@ -10674,7 +10674,7 @@ var Room = {
   },
   _syncGrid:function(){ var c=Room.cur; if(!c) return; var keys=Object.keys(c.members); var sig=keys.slice().sort().join(','); if(sig!==c._renderedKeys){ Room._render(); } else { keys.forEach(function(uid){ Room._updTile(uid); }); var sub=document.getElementById('room-sub'); if(sub) sub.textContent=keys.length+(keys.length===1?' person':' people'); } },
   _media:function(uid){ var c=Room.cur; if(!c) return; var v=document.getElementById('rv-'+uid); if(!v) return; var meTile=(String(uid)===String(c.me)); var stream=meTile?c.local:(c.peers[uid]&&c.peers[uid].remote); if(!stream) return;
-    try{ if(v.srcObject!==stream){ v.srcObject=stream; if(meTile) v.muted=true; } var p=v.play&&v.play(); if(p&&p.catch) p.catch(function(){}); }catch(e){} },
+    try{ if(v.srcObject!==stream){ v.srcObject=stream; if(meTile) v.muted=true; else v.volume=1; } var p=v.play&&v.play(); if(p&&p.catch) p.catch(function(){}); }catch(e){} },
 
   /* ---------- ring overlay ---------- */
   _renderRing:function(){ var pd=Room._pending; var ex=document.getElementById('room-ring'); if(ex) ex.remove(); if(!pd) return;
